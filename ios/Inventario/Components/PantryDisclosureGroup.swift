@@ -124,7 +124,6 @@ struct PantryDisclosureGroup<Content: View>: View {
         .accessibilityLabel("\(title), \(count) prodotti, \(tone.accessibilityName)")
         .accessibilityValue(isExpanded ? "espanso" : "compresso")
         .accessibilityHint(isExpanded ? "Tocca per comprimere" : "Tocca per espandere")
-        .accessibilityExpandedState(isExpanded)
-        .dynamicTypeSize(.xSmall ... .accessibility2)
+        .dynamicTypeSize(DynamicTypeSize.xSmall ... DynamicTypeSize.accessibility2)
     }
 }

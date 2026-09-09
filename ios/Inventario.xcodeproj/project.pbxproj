@@ -46,6 +46,7 @@
 		ACA42871A52D25691B8D5E43 /* CategoryPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30D477A9B7C1A70B12B220DF /* CategoryPickerTests.swift */; };
 		B0672BBAD269CFEA1904F9E0 /* ShoppingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC6C5341A9C35D665CE0C709 /* ShoppingModels.swift */; };
 		B66D0495873B27AA7126DF8A /* PantryToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0012DC80FC9C820E749CC36D /* PantryToken.swift */; };
+		C8882280A44EE905F7B61972 /* PantryDisclosureGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AF4DEEFBBFEBB42BD58153F /* PantryDisclosureGroup.swift */; };
 		B8328BE179D371FAB69C4250 /* InventoryCompartmentFilterRedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365E74032249E041185322DF /* InventoryCompartmentFilterRedTests.swift */; };
 		C71E94A31F3B4D88A9E55C02 /* InventoryCompartmentFilterGreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71E94A21F3B4D88A9E55C01 /* InventoryCompartmentFilterGreenTests.swift */; };
 		B9C0B8471138F1A8D55A66AA /* ScanAcquiredOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C52FEA36BEB0C77127F221 /* ScanAcquiredOverlay.swift */; };
@@ -73,6 +74,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		7AF4DEEFBBFEBB42BD58153F /* PantryDisclosureGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PantryDisclosureGroup.swift; sourceTree = "<group>"; };
 		0012DC80FC9C820E749CC36D /* PantryToken.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PantryToken.swift; sourceTree = "<group>"; };
 		0C130CF994695F24991177AD /* CategoryRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryRegistry.swift; sourceTree = "<group>"; };
 		0DFB239F263ED17CBCA15FF1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -211,6 +213,7 @@
 				1717353C3F24D20397BFE6F2 /* CategoryPicker.swift */,
 				75BEEC14B41FB5FDB228D811 /* EmptyStateView.swift */,
 				1E08D317BB40599FE0866B50 /* ErrorBanner.swift */,
+				7AF4DEEFBBFEBB42BD58153F /* PantryDisclosureGroup.swift */,
 				86BEC1D1B14FEE10746C1062 /* QuantityStepper.swift */,
 			);
 			path = Components;
@@ -446,6 +449,7 @@
 				C1E43DCA76220664CEFE0E9C /* Material+Glass.swift in Sources */,
 				31FD2CDC90D8821A68D6C931 /* OutboxStore.swift in Sources */,
 				B66D0495873B27AA7126DF8A /* PantryToken.swift in Sources */,
+				C8882280A44EE905F7B61972 /* PantryDisclosureGroup.swift in Sources */,
 				E6D8DE2C1767259F83DE67CC /* QuantityStepper.swift in Sources */,
 				B9C0B8471138F1A8D55A66AA /* ScanAcquiredOverlay.swift in Sources */,
 				1F8AC85BD0E8502C975742B5 /* ScanPreviewSheet.swift in Sources */,
