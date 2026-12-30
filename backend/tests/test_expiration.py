@@ -148,3 +148,11 @@ def test_resolve_centralizzata_integration_via_api(client, db_session):
     body2 = resp2.json()
     assert body2["is_estimated"] is False
     assert body2["expiration_date"] == explicit
+
+
+def test_explicit_category_with_default_duration_still_wins():
+    from datetime import date
+    from backend.services.expiration import resolve_expiration
+    day, estimated = resolve_expiration(category="beverages-juices", off_category_tags=["milk"],
+                                        reference_date=date(2026, 1, 1))
+    assert estimated and day == date(2026, 1, 31)

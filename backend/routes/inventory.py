@@ -100,7 +100,8 @@ def _create_scoped_item(
         compartment = infer_compartment(
             name=body.name,
             category=category,
-            off_category_tags=body.off_category_tags,
+            # La categoria convalidata (anche se corretta a mano) determina il reparto.
+            off_category_tags=None if category else body.off_category_tags,
         )
     item = InventoryItem(
         barcode=None if manual else body.barcode,  # type: ignore[attr-defined]

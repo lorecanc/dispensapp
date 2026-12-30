@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.config import CORS_ORIGINS
+from backend.config import CORS_ORIGINS, SECURE_HSTS, SECURE_HSTS_MAX_AGE
 from backend.database import Base, engine
 
 logger = logging.getLogger(__name__)
@@ -17,6 +17,7 @@ from backend.routes.pantries import router as pantries_router
 from backend.routes.scan import router as scan_router
 from backend.routes.shopping import router as shopping_router
 from backend.routes.suggestions import router as suggestions_router
+from backend.routes.system import router as system_router
 
 
 @asynccontextmanager
@@ -48,7 +49,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Inventario Dispensa API", lifespan=lifespan)
+app = FastAPI(title="Dispensa API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,13 +60,30 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    # Header di sicurezza su ogni risposta (inclusi errori e preflight CORS).
+    # HSTS solo se SECURE_HSTS è abilitato (produzione HTTPS).
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    if SECURE_HSTS:
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            f"max-age={SECURE_HSTS_MAX_AGE}; includeSubDomains",
+        )
+    return response
+
+
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
     # uniforma errori a {"detail": ...} mantenendo alias "message" per compatibilità legacy/test
     content: dict = {"detail": exc.detail}
     if isinstance(exc.detail, str):
         content["message"] = exc.detail
-    return JSONResponse(status_code=exc.status_code, content=content)
+    return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -87,6 +105,7 @@ app.include_router(pantries_router)
 app.include_router(categories_router)
 app.include_router(shopping_router)
 app.include_router(suggestions_router)
+app.include_router(system_router)
 
 if __name__ == "__main__":
     import uvicorn

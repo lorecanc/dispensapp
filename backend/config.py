@@ -346,6 +346,16 @@ COMPARTMENT_MAP: dict[str, str] = {
 # rispetto al file (non CWD) per evitare file sparsi in directory diverse.
 _DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "inventory.db"
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{_DEFAULT_DB_PATH}")
+
+# --- Security header HTTP ---
+# HSTS va inviato solo in produzione HTTPS: su http://localhost i browser lo
+# ignorano, ma lo abilitiamo solo esplicitamente per evitare sorprese in dev.
+SECURE_HSTS = os.getenv("SECURE_HSTS", "false").lower() in ("1", "true", "yes", "on")
+SECURE_HSTS_MAX_AGE = int(os.getenv("SECURE_HSTS_MAX_AGE", "31536000"))
+
+# Rate-limit contribute (in-memory per IP). Default prudenti, configurabili via env.
+RATE_LIMIT_MAX = int(os.getenv("RATE_LIMIT_MAX", "10"))
+RATE_LIMIT_WINDOW = float(os.getenv("RATE_LIMIT_WINDOW", "60"))
 # API v3 universale (copre food + progetti gemelli via product_type).
 _OFF_V3_DEFAULT = "https://world.openfoodfacts.org/api/v3/product"
 _OFF_V3_ALLOWED_HOSTS = {
@@ -401,7 +411,7 @@ OFF_WRITE_BASE_URL = _raw_off_write_base_url if _off_write_valid else _off_write
 _off_write_insecure = not _off_write_valid
 OFF_USER = os.getenv("OFF_USER", "")
 OFF_PASS = os.getenv("OFF_PASS", "")
-OFF_APP_NAME = os.getenv("OFF_APP_NAME", "DispensApp")
+OFF_APP_NAME = os.getenv("OFF_APP_NAME", "Dispensa")
 OFF_APP_VERSION = os.getenv("OFF_APP_VERSION", "0.1.0")
 OFF_CONTACT_EMAIL = os.getenv("OFF_CONTACT_EMAIL", "")
 # Basic auth dello staging OFF (world.openfoodfacts.net protetto da off:off).
@@ -455,3 +465,5 @@ CORS_ORIGINS = [
 ] + _env_origins
 EXPIRING_SOON_DAYS = 3
 ESTIMATED_NOTE = "⚠️ Scadenza stimata, potrebbe scadere prima"
+
+FDC_API_KEY = os.getenv("FDC_API_KEY", "").strip()

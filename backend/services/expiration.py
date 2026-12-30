@@ -34,12 +34,8 @@ def estimate_expiration(
             # stesso path di normalize_category: prima OFF_TO_INTERNAL, poi CATEGORY_ALIASES
             normalized = OFF_TO_INTERNAL.get(normalized, normalized)
             normalized = CATEGORY_ALIASES.get(normalized, normalized)
-            for key, days in DEFAULT_SHELF_LIFE.items():
-                if key != "default" and key == normalized:
-                    matched_days = days
-                    break
-            if matched_days != DEFAULT_SHELF_LIFE["default"]:
-                break
+            if normalized != "default" and normalized in DEFAULT_SHELF_LIFE:
+                return reference_date + timedelta(days=DEFAULT_SHELF_LIFE[normalized])
 
     return reference_date + timedelta(days=matched_days)
 

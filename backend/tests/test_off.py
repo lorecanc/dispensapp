@@ -17,8 +17,10 @@ OBF_BARCODE = "3560070791460"  # beauty (Open Beauty Facts)
 @pytest.fixture(autouse=True)
 def _reset_shared_client():
     """Keep tests independent from the module-level cached AsyncClient."""
+    off._cache.clear()
     off._read_client = None
     yield
+    off._cache.clear()
     off._read_client = None
 
 
@@ -82,7 +84,8 @@ async def test_fetch_product_v3_url_and_product_type_all():
 
     args, kwargs = client_mock.get.call_args
     assert f"/api/v3/product/{OPF_BARCODE}" in args[0]
-    assert kwargs["params"] == {"product_type": "all"}
+    assert kwargs["params"]["product_type"] == "all"
+    assert "product_name_it" in kwargs["params"]["fields"]
 
 
 @pytest.mark.asyncio
@@ -580,3 +583,40 @@ async def test_food_302_to_beauty_is_followed():
 
     assert result is not None
     assert result.get("name") == "Felce Azzurra"
+
+
+@pytest.mark.asyncio
+async def test_localized_product_cached(monkeypatch):
+    monkeypatch.setattr(off, "FDC_API_KEY", "test")
+    data = {"status": "success", "product": {
+        "product_name": "Milk", "product_name_it": " Latte ", "quantity": "1 l",
+        "product_type": "food", "ingredients_text_it": "Latte", "ingredients_text": "Milk",
+        "nutriscore_grade": "b", "nova_group": "1", "image_front_url": "https://example.org/a.jpg"
+    }}
+    with _patch_client(_mock_response(data)) as client:
+        result = await fetch_product(OPF_BARCODE)
+        assert result["name"] == result["ingredients"] == "Latte"
+        assert result["package_quantity"] == "1 l"
+        assert result["nutriscore_grade"] == "B" and result["nova_group"] == 1
+        assert result["image_url"] == "https://example.org/a.jpg"
+        assert await fetch_product(OPF_BARCODE) == result
+        assert client.return_value.get.await_count == 1
+        client.return_value.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured,gtin,expected", [
+    (True, "123456789012", True), (True, "123456789013", False), (False, "123456789012", False)
+])
+async def test_branded_fallback(monkeypatch, configured, gtin, expected):
+    monkeypatch.setattr(off, "FDC_API_KEY", "test" if configured else "")
+    with _patch_client(_mock_response({}, 404)) as client:
+        client.return_value.post.return_value = _mock_response({"foods": [{
+            "gtinUpc": gtin, "description": "Honey", "dataType": "Branded", "fdcId": 15
+        }]})
+        result = await fetch_product("0123456789012")
+        assert client.return_value.post.await_count == int(configured)
+        if expected:
+            assert result["provider"] == "usda" and result["fdc_id"] == 15
+        else:
+            assert result == {"found": False}

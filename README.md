@@ -197,3 +197,9 @@ Vedi [wiki](./wiki/index.md) per architettura, componenti, concetti e configuraz
 - Tutti i testi UI sono in italiano.
 - Barcode: EAN-13, EAN-8, UPC-E, Code 128 via VisionKit `DataScannerViewController`.
 - Scadenze stimate segnate con `⚠️` quando categoria senza data esplicita.
+
+## Ricerca dei prodotti
+
+Il backend consulta Open Food Facts v3 e i cataloghi collegati per cosmetici, prodotti per animali e altri beni. Privilegia nome e ingredienti italiani. Conserva fino a 512 risposte positive in memoria per 10 minuti per processo. I dati della scheda sono indicativi e la data va letta sulla confezione.
+
+Per abilitare [USDA FoodData Central](https://fdc.nal.usda.gov/api-guide/) imposta solo sul server la variabile FDC_API_KEY e riavvia. Di default è disattivato. Dopo una ricerca alimentare o universale senza risultati, il server invia a USDA solo il codice di 12–14 cifre e accetta unicamente un GTIN equivalente fra i prodotti di marca. Informa gli utenti della fonte aggiuntiva prima di abilitarla. Nessun dato della dispensa viene incluso nella ricerca.

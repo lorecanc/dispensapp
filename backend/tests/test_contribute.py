@@ -138,8 +138,11 @@ async def test_contribute_product_sends_add_fields_and_user_agent(monkeypatch):
     monkeypatch.setattr(
         off_module, "OFF_WRITE_BASE_URL", "https://world.openfoodfacts.net/cgi"
     )
-    monkeypatch.setattr(off_module, "OFF_APP_NAME", "DispensApp")
+    monkeypatch.setattr(off_module, "OFF_APP_NAME", "Dispensa")
     monkeypatch.setattr(off_module, "OFF_APP_VERSION", "0.1.0")
+    # lo User-Agent è costruito da config.off_user_agent() che legge i global di config
+    monkeypatch.setattr("backend.config.OFF_APP_NAME", "Dispensa")
+    monkeypatch.setattr("backend.config.OFF_APP_VERSION", "0.1.0")
 
     capture = {}
     patcher = _patch_post_client(capture, {"status": 1}, capture)
@@ -164,7 +167,7 @@ async def test_contribute_product_sends_add_fields_and_user_agent(monkeypatch):
     assert form["quantity"] == "500g"
     assert form["code"] == "8076809514381"
     ua = capture["headers"]["User-Agent"]
-    assert "DispensApp/0.1.0" in ua
+    assert "Dispensa/0.1.0" in ua
 
 
 @pytest.mark.asyncio

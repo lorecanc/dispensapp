@@ -48,6 +48,7 @@ def test_create_explicit_category_wins_over_off_tags(client, db_session):
     )
     assert resp.status_code == 201
     assert resp.json()["category"] == "pasta"
+    assert resp.json()["compartment"] == "Dispensa Secca"
 
 
 # --- Contratto create/update: storage_location ---
