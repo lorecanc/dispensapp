@@ -151,7 +151,7 @@ struct ScannerViewWrapper: View {
                 ShoppingEntrySheet(name: item.name, category: item.category ?? "") { message = $0 }
             } else {
                 NavigationStack {
-                    ScanPreviewSheet(result: .local(item)) { name in message = "\(name) in dispensa" }
+                    ScanPreviewSheet(result: .local(item), onSaved: { name in message = "\(name) in dispensa" })
                 }
             }
         }
@@ -160,7 +160,7 @@ struct ScannerViewWrapper: View {
                 ShoppingEntrySheet(name: "") { message = $0 }
             } else {
                 NavigationStack {
-                    ScanPreviewSheet { name in message = "\(name) in dispensa" }
+                    ScanPreviewSheet(onSaved: { name in message = "\(name) in dispensa" })
                 }
             }
         }
@@ -246,12 +246,8 @@ struct ScannerViewWrapper: View {
                     (forShopping ? PantryArtwork.basket : .preserves).illustration.frame(width: 102, height: 100)
                 }
             }
-            .foregroundStyle(Color(red: 1, green: 0.97, blue: 0.88))
             .padding(20)
-            .background(LinearGradient(colors: [Color(red: 0.075, green: 0.25, blue: 0.20),
-                                                Color(red: 0.13, green: 0.39, blue: 0.30)],
-                                       startPoint: .bottomLeading, endPoint: .topTrailing),
-                        in: RoundedRectangle(cornerRadius: 25))
+            .pantryHero()
         }
     }
 
@@ -366,7 +362,7 @@ struct ScannerViewWrapper: View {
 
     @ViewBuilder private func editor(_ item: ScanQueueItem) -> some View {
         if forShopping {
-            ShoppingEntrySheet(name: item.result?.productName ?? "", category: item.result?.category ?? "",
+            ShoppingEntrySheet(name: item.name ?? "", category: item.category ?? "",
                                quantity: item.quantity) { summary in
                 justSaved[item.barcode] = Date()
                 session.delete(id: item.id)
@@ -376,7 +372,11 @@ struct ScannerViewWrapper: View {
             let result = item.result ?? ScanResult(barcode: item.barcode, name: nil, brand: nil, categories: [],
                                                    imageURL: nil, found: false, message: nil, provider: "offline")
             NavigationStack {
-                ScanPreviewSheet(result: result, initialQuantity: item.quantity, initialExpiry: item.expiration) { name in
+                ScanPreviewSheet(result: result, initialQuantity: item.quantity, initialExpiry: item.expiration,
+                                 reviewed: item.edits, onReview: { edits, quantity, expiry in
+                    session.edit(id: item.id, product: result, edits: edits, quantity: quantity, expiration: expiry)
+                    message = "\(edits.name) aggiornato in coda"
+                }) { name in
                     justSaved[item.barcode] = Date()
                     session.delete(id: item.id)
                     message = "\(name) in dispensa"
@@ -433,9 +433,9 @@ struct ScannerViewWrapper: View {
     private func saveAll() async {
         defer { saving = false }
         for item in batch {
-            guard let product = item.result, let name = product.productName else { continue }
-            let storage = product.provider == "local" ? inventory.items.first { $0.barcode == item.barcode }?.storageLocation : nil
-            await inventory.addProduct(product, name: name, brand: product.brand, category: product.category,
+            guard let product = item.result, let name = item.name else { continue }
+            let storage = item.storage(in: inventory.items)
+            await inventory.addProduct(product, name: name, brand: item.brand, category: item.category,
                                        quantity: item.quantity, expiration: item.expiration, storage: storage)
             if let error = inventory.error {
                 saveError = "\(name) è ancora in coda. \(error.localizedDescription)"
@@ -449,6 +449,7 @@ struct ScannerViewWrapper: View {
 }
 
 private struct ScanQueueRow: View {
+    @Environment(InventoryStore.self) private var inventory
     let item: ScanQueueItem
     let forShopping: Bool
     let edit: () -> Void
@@ -460,7 +461,7 @@ private struct ScanQueueRow: View {
     private var title: String {
         if loading { return "Ricerca in corso…" }
         if item.state == .error { return "Ricerca non riuscita" }
-        return item.result?.productName ?? "Prodotto da completare"
+        return item.name ?? "Prodotto da completare"
     }
 
     var body: some View {
@@ -472,12 +473,12 @@ private struct ScanQueueRow: View {
                             ProgressView().frame(width: 52, height: 52)
                         } else {
                             CachedThumbnail(url: item.result?.imageURL.flatMap(URL.init(string:)), side: 52,
-                                            category: item.result?.category)
+                                            category: item.category)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(title).font(.headline).foregroundStyle(Color.textPrimary)
-                            let subtitle = [item.result?.brand, item.result?.packageQuantity].compactMap { $0?.nilIfEmpty }.joined(separator: " · ")
-                            Text(item.result?.provider == "local" ? "Dalla tua dispensa" : subtitle.nilIfEmpty ?? item.barcode)
+                            let subtitle = [item.brand, item.result?.packageQuantity].compactMap { $0?.nilIfEmpty }.joined(separator: " · ")
+                            Text(subtitle.nilIfEmpty ?? item.barcode)
                                 .font(.subheadline).foregroundStyle(Color.textSecondary).lineLimit(2)
                         }
                         Spacer(minLength: 0)
@@ -490,6 +491,22 @@ private struct ScanQueueRow: View {
                     Image(systemName: "xmark").font(.subheadline.bold()).foregroundStyle(Color.textSecondary)
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Rimuovi \(title)")
+            }
+            if !loading {
+                let stock = inventory.items.stockCount(barcode: item.barcode, name: "", brand: "")
+                if stock > 0 || item.edits != nil || item.result?.provider == "local" {
+                    HStack {
+                        if stock > 0 {
+                            Label("In dispensa · \(stock)", systemImage: "cabinet")
+                        } else if item.result?.provider == "local" {
+                            Label("Dalla tua dispensa", systemImage: "cabinet")
+                        }
+                        Spacer()
+                        if item.edits != nil { Label("Rivisto", systemImage: "checkmark.circle.fill") }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Color.pantryMoss)
+                }
             }
             if item.state == .error {
                 Text(item.errorMessage == "Sei offline" ? "Sei offline. Inserisci il nome per continuare." :
@@ -529,6 +546,7 @@ private struct ScanQueueRow: View {
 
 
 private struct BatchReview: View {
+    @Environment(InventoryStore.self) private var inventory
     @Binding var items: [ScanQueueItem]
     let pending: Int
     let save: () -> Void
@@ -557,12 +575,8 @@ private struct BatchReview: View {
                             PantryArtwork.basket.illustration.frame(width: 105, height: 85)
                         }
                     }
-                    .foregroundStyle(Color(red: 1, green: 0.97, blue: 0.88))
                     .padding(18)
-                    .background(LinearGradient(colors: [Color(red: 0.075, green: 0.25, blue: 0.20),
-                                                         Color(red: 0.13, green: 0.39, blue: 0.30)],
-                                               startPoint: .bottomLeading, endPoint: .topTrailing),
-                                in: RoundedRectangle(cornerRadius: 24))
+                    .pantryHero()
                     .pantryListInset()
                 }
                 if pending > 0 {
@@ -575,23 +589,19 @@ private struct BatchReview: View {
                     Section {
                         HStack(spacing: 12) {
                             CachedThumbnail(url: item.result?.imageURL.flatMap(URL.init(string:)), side: 52,
-                                            category: item.result?.category)
+                                            category: item.category)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.result?.productName ?? item.barcode).font(.headline)
-                                let category = item.result?.category ?? ""
-                                let place = CategoryRegistry.storageLocation(for: category)
-                                if item.result?.provider == "local" {
-                                    Text("Dalla tua dispensa").font(.footnote).foregroundStyle(Color.textSecondary)
-                                } else {
-                                    Label(CategoryRegistry.storageLabel(for: place),
-                                          systemImage: CategoryRegistry.storageIcon(for: place) ?? "archivebox")
-                                        .font(.footnote.weight(.medium)).foregroundStyle(Color.pantryMoss)
-                                }
+                                Text(item.name ?? item.barcode).font(.headline)
+                                let category = item.category ?? ""
+                                let place = item.storage(in: inventory.items) ?? CategoryRegistry.storageLocation(for: category)
+                                Label(CategoryRegistry.storageLabel(for: place),
+                                      systemImage: CategoryRegistry.storageIcon(for: place) ?? "archivebox")
+                                    .font(.footnote.weight(.medium)).foregroundStyle(Color.pantryMoss)
                             }
                         }
                         QuantityStepper(quantity: $item.quantity)
                         DisclosureGroup {
-                            ExpiryPicker(date: $item.expiration, estimated: true, category: item.result?.category ?? "")
+                            ExpiryPicker(date: $item.expiration, estimated: true, category: item.category ?? "")
                         } label: {
                             HStack {
                                 Text("Scadenza").foregroundStyle(Color.textPrimary)
@@ -630,7 +640,7 @@ private struct BatchReview: View {
     private func expiryLabel(_ item: ScanQueueItem) -> String {
         let format = Date.FormatStyle.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "it_IT"))
         if let date = item.expiration { return date.formatted(format) }
-        guard let date = CategoryRegistry.estimatedExpiry(for: item.result?.category ?? "") else { return "Stimata" }
+        guard let date = CategoryRegistry.estimatedExpiry(for: item.category ?? "") else { return "Stimata" }
         return "Stima · \(date.formatted(format))"
     }
 }

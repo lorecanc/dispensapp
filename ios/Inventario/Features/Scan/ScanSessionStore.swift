@@ -9,7 +9,14 @@ enum ScanItemState: String, Sendable {
     case error
 }
 
-// Single scan in the checkout-style queue.
+/// Le scelte personali restano separate dalla scheda originale del catalogo.
+struct ProductEdits: Sendable {
+    let name: String
+    let brand: String?
+    let category: String?
+    let storage: String?
+}
+
 struct ScanQueueItem: Identifiable, Sendable {
     let id: UUID
     let barcode: String
@@ -19,7 +26,17 @@ struct ScanQueueItem: Identifiable, Sendable {
     let createdAt: Date
     var quantity = 1
     var expiration: Date?
-    var ready: Bool { state == .found && result?.productName != nil }
+    var edits: ProductEdits?
+    var name: String? { edits?.name ?? result?.productName }
+    var brand: String? { if let edits { edits.brand } else { result?.brand } }
+    var category: String? { if let edits { edits.category } else { result?.category } }
+    var ready: Bool { state == .found && name?.nilIfEmpty != nil }
+
+    func storage(in items: [InventoryItem]) -> String? {
+        if let edits { return edits.storage }
+        guard result?.provider == "local" else { return nil }
+        return items.first(where: { $0.barcode == barcode })?.storageLocation
+    }
 }
 
 @Observable
@@ -107,6 +124,15 @@ final class ScanSessionStore {
         queue[index].state = state
         queue[index].result = result
         queue[index].errorMessage = errorMessage
+    }
+
+    func edit(id: UUID, product: ScanResult, edits: ProductEdits, quantity: Int, expiration: Date?) {
+        guard let index = queue.firstIndex(where: { $0.id == id && $0.barcode == product.barcode }),
+              !edits.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        queue[index].edits = edits
+        queue[index].quantity = quantity
+        queue[index].expiration = expiration
+        updateState(id: id, to: .found, result: product)
     }
 
     /// Conserva le correzioni sui prodotti rimasti in coda dopo un salvataggio parziale.

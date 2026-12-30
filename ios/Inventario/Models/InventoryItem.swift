@@ -90,6 +90,24 @@ extension InventoryItem {
     }
 }
 
+extension Collection where Element == InventoryItem {
+    /// Con un codice si sommano solo i lotti dello stesso prodotto. A mano il
+    /// confronto è sul nome completo e sull'eventuale marca inserita.
+    func stockCount(barcode: String?, name: String, brand: String) -> Int {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let maker = brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard barcode?.nilIfEmpty != nil || !title.isEmpty else { return 0 }
+        return reduce(0) { count, item in
+            if let code = barcode?.nilIfEmpty {
+                return item.barcode == code ? count + item.quantity : count
+            }
+            guard item.name.localizedCaseInsensitiveCompare(title) == .orderedSame,
+                  maker.isEmpty || item.brand?.localizedCaseInsensitiveCompare(maker) == .orderedSame else { return count }
+            return count + item.quantity
+        }
+    }
+}
+
 extension JSONDecoder.DateDecodingStrategy {
     // Shared formatters (configured once, never mutated afterwards) to avoid
     // allocating a formatter per decoded date field. Both formatter types are

@@ -135,6 +135,14 @@ struct ListScopeButton: View {
 }
 
 extension View {
+    func pantryHero() -> some View {
+        foregroundStyle(Color(red: 1, green: 0.97, blue: 0.88))
+            .background(LinearGradient(colors: [Color(red: 0.075, green: 0.25, blue: 0.20),
+                                                Color(red: 0.13, green: 0.39, blue: 0.30)],
+                                       startPoint: .bottomLeading, endPoint: .topTrailing),
+                        in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+    }
+
     func pantryForm() -> some View {
         scrollContentBackground(.hidden)
             .background(Color.appBackground)

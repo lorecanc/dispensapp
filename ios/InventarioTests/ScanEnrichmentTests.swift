@@ -101,3 +101,50 @@ extension ScanEnrichmentTests {
         XCTAssertEqual(session.queue.first?.expiration, date)
     }
 }
+
+extension ScanEnrichmentTests {
+    @MainActor
+    func testCompletedUnknownCodeIsReadyWithoutChangingCatalog() throws {
+        let session = ScanSessionStore()
+        let raw = result(found: false)
+        let id = try XCTUnwrap(session.enqueue(raw.barcode))
+        session.updateState(id: id, to: .notFound, result: raw)
+        let edits = ProductEdits(name: "Fusilli", brand: nil, category: "pasta", storage: "frigo")
+        let expiry = Date()
+        session.edit(id: id, product: raw, edits: edits, quantity: 3, expiration: expiry)
+        let item = try XCTUnwrap(session.queue.first)
+        XCTAssertTrue(item.ready)
+        XCTAssertEqual(item.name, "Fusilli")
+        XCTAssertNil(item.brand)
+        XCTAssertEqual(item.storage(in: []), "frigo")
+        XCTAssertEqual(item.category, "pasta")
+        XCTAssertEqual(item.expiration, expiry)
+        XCTAssertEqual(item.quantity, 3)
+        XCTAssertEqual(item.result?.found, false)
+        XCTAssertEqual(item.result?.brand, "Barilla")
+    }
+
+    @MainActor
+    func testReviewCannotRecreateDiscardedItem() throws {
+        let session = ScanSessionStore()
+        let raw = result(found: true, name: "Riso")
+        let id = try XCTUnwrap(session.enqueue(raw.barcode))
+        session.delete(id: id)
+        session.edit(id: id, product: raw, edits: ProductEdits(name: "Altro", brand: nil, category: nil, storage: nil),
+                     quantity: 1, expiration: nil)
+        XCTAssertTrue(session.queue.isEmpty)
+    }
+
+    func testStockCountsLotsWithoutConfusingSimilarNamesAndCodes() {
+        let stock = ["12345678", "12345678", "12345679"].enumerated().map { index, code in
+            InventoryItem(id: index, barcode: code, name: "Latte", brand: index == 2 ? "Alfa" : "Beta",
+                          expirationDate: nil, isEstimated: false, category: "fresh-milk", imageURL: nil,
+                          createdAt: .now, quantity: index + 1, status: "ok")
+        }
+        XCTAssertEqual(stock.stockCount(barcode: "12345678", name: "Latte", brand: ""), 3)
+        XCTAssertEqual(stock.stockCount(barcode: "12345677", name: "Latte", brand: ""), 0)
+        XCTAssertEqual(stock.stockCount(barcode: nil, name: " latte ", brand: ""), 6)
+        XCTAssertEqual(stock.stockCount(barcode: nil, name: "Latte", brand: "alfa"), 3)
+        XCTAssertEqual(stock.stockCount(barcode: nil, name: "Latt", brand: ""), 0)
+    }
+}

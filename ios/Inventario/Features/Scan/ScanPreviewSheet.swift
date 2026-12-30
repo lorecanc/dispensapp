@@ -11,6 +11,8 @@ struct ScanPreviewSheet: View {
     var result: ScanResult?
     var initialQuantity = 1
     var initialExpiry: Date?
+    var reviewed: ProductEdits?
+    var onReview: ((ProductEdits, Int, Date?) -> Void)?
     var onSaved: ((String) -> Void)?
 
     @State private var scanResult: ScanResult?
@@ -21,6 +23,8 @@ struct ScanPreviewSheet: View {
     @State private var expirationDate: Date?
     @State private var suggestions: [Suggestion] = []
     @State private var initialized = false
+    @State private var lastSaved = ""
+    @State private var savedCount = 0
     @FocusState private var naming: Bool
     @State private var quantity = 1
     @State private var isSaving = false
@@ -50,10 +54,20 @@ struct ScanPreviewSheet: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var busy: Bool { isSaving || contributeLoading || photoLoading }
 
+    private var edits: ProductEdits {
+        ProductEdits(name: trimmed, brand: brand.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                     category: selectedCategory.nilIfEmpty, storage: location)
+    }
+
+    private var stock: Int {
+        store.items.stockCount(barcode: scanResult?.barcode, name: trimmed, brand: brand)
+    }
+
     var body: some View {
         Form {
             Section {
-                ProductBanner(result: scanResult, name: trimmed, category: selectedCategory)
+                ProductBanner(result: scanResult, name: trimmed, category: selectedCategory,
+                              lastSaved: trimmed.isEmpty ? lastSaved : "")
                     .environment(\.colorScheme, .dark)
                     .pantryListInset()
             }
@@ -87,6 +101,16 @@ struct ScanPreviewSheet: View {
                     TextField("Marca (facoltativa)", text: $brand, prompt: Text("Marca (facoltativa)").foregroundColor(.textSecondary)).autocorrectionDisabled()
                 } icon: { Image(systemName: "storefront").foregroundStyle(Color.pantryMoss) }
                 QuantityStepper(quantity: $quantity)
+                if stock > 0 {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(scanResult == nil ? "\(stock) unità con questo nome" : "\(stock) unità in dispensa")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Salvando aggiungi un lotto separato.")
+                                .font(.footnote).foregroundStyle(Color.textSecondary)
+                        }
+                    } icon: { Image(systemName: "square.stack.3d.up").foregroundStyle(Color.pantryMoss) }
+                }
                 if let scanResult, result == nil {
                     Button("Scollega codice \(scanResult.barcode)") {
                         self.scanResult = nil
@@ -111,27 +135,50 @@ struct ScanPreviewSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .disabled(isSaving)
         .safeAreaInset(edge: .bottom) {
-            Button {
-                Task { await saveItem() }
-            } label: {
-                if isSaving {
-                    ProgressView().tint(Color.pantryLinen)
-                } else {
-                    Label("Salva in dispensa", systemImage: "checkmark")
+            VStack(spacing: 0) {
+                Button {
+                    Task { await saveItem() }
+                } label: {
+                    if isSaving {
+                        ProgressView().tint(Color.pantryLinen)
+                    } else {
+                        Label("Salva in dispensa", systemImage: "checkmark")
+                    }
+                }
+                .buttonStyle(PantryActionStyle())
+                if let onReview {
+                    Button {
+                        guard !busy, !trimmed.isEmpty else { return }
+                        onReview(edits, quantity, expirationDate)
+                        dismiss()
+                    } label: {
+                        Label("Aggiorna in coda", systemImage: "tray.and.arrow.down")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .accessibilityHint("Conserva i dati per il salvataggio di gruppo")
+                } else if result == nil && !trimmed.isEmpty {
+                    Button {
+                        Task { await saveItem(another: true) }
+                    } label: {
+                        Label("Salva e continua", systemImage: "plus.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
                 }
             }
-            .buttonStyle(PantryActionStyle())
+            .font(.subheadline.weight(.semibold))
+            .tint(Color.pantryMoss)
             .disabled(trimmed.isEmpty || busy)
             .padding(.horizontal, 20)
             .padding(.vertical, 9)
             .background(.bar)
         }
+        .sensoryFeedback(.success, trigger: savedCount)
         .interactiveDismissDisabled(busy)
         .navigationTitle(result == nil ? "Nuovo prodotto" : "Rivedi prodotto")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Annulla") { dismiss() }.disabled(busy)
+                Button(savedCount > 0 && trimmed.isEmpty ? "Fine" : "Annulla") { dismiss() }.disabled(busy)
             }
         }
         .onAppear {
@@ -141,6 +188,13 @@ struct ScanPreviewSheet: View {
             expirationDate = initialExpiry
             if let result {
                 scanResult = result
+                if let reviewed {
+                    name = reviewed.name
+                    brand = reviewed.brand ?? ""
+                    selectedCategory = reviewed.category ?? ""
+                    location = reviewed.storage
+                    return
+                }
                 name = result.productName ?? ""
                 brand = result.brand ?? ""
                 selectedCategory = result.category ?? ""
@@ -427,10 +481,10 @@ struct ScanPreviewSheet: View {
         return ("\(code)_\(imagefield).heic", "image/heic")
     }
 
-    private func saveItem() async {
+    private func saveItem(another: Bool = false) async {
         guard !busy, !trimmed.isEmpty else { return }
         isSaving = true
-        let cleanBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let cleanBrand = edits.brand
         if let scanResult {
             await store.addProduct(scanResult, name: trimmed, brand: cleanBrand,
                                    category: selectedCategory.nilIfEmpty, quantity: quantity,
@@ -446,7 +500,18 @@ struct ScanPreviewSheet: View {
             showError = true
         } else {
             onSaved?(trimmed)
-            dismiss()
+            guard another else { dismiss(); return }
+            lastSaved = trimmed
+            savedCount += 1
+            name = ""
+            brand = ""
+            selectedCategory = ""
+            location = nil
+            expirationDate = nil
+            quantity = 1
+            scanResult = nil
+            suggestions = []
+            naming = true
         }
     }
 }
@@ -461,12 +526,27 @@ extension InventoryStore {
     }
 }
 
-/// Identità e dati di catalogo riutilizzati anche dal dettaglio in dispensa.
-struct ProductBanner: View {
+private struct ProductBanner: View {
     let result: ScanResult?
     let name: String
     let category: String
+    var lastSaved = ""
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var heading: String {
+        if !name.isEmpty { return name }
+        if result != nil { return "Completa i dati" }
+        return lastSaved.isEmpty ? "In dispensa" : "Prossimo prodotto"
+    }
+
+    private var subtitle: String {
+        if let result {
+            if result.provider == "local" { return "Dalla tua dispensa" }
+            return result.packageQuantity?.nilIfEmpty ?? result.brand?.nilIfEmpty ?? "Codice acquisito"
+        }
+        if !category.isEmpty { return CategoryRegistry.displayName(for: category) }
+        return name.isEmpty ? "Inizia dal nome del prodotto." : "Inserimento manuale"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -476,20 +556,22 @@ struct ProductBanner: View {
                         Text(result.barcode).font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                     }
-                    Text(name.nilIfEmpty ?? (result == nil ? "In dispensa" : "Completa i dati"))
+                    if !lastSaved.isEmpty {
+                        Label("In dispensa · \(lastSaved)", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold)).lineLimit(2)
+                    }
+                    Text(heading)
                         .font(.system(.title2, design: .serif, weight: .bold))
                         .lineLimit(3)
-                    Text(result?.provider == "local" ? "Dai suggerimenti" :
-                            (result?.packageQuantity?.nilIfEmpty ?? result?.brand?.nilIfEmpty ??
-                                (result == nil ? "Inizia dal nome del prodotto." : "Codice acquisito")))
-                        .font(.subheadline)
+                    Text(subtitle).font(.subheadline)
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
                 if typeSize <= .xxLarge {
-                    if let result, result.imageURL != nil || !category.isEmpty {
-                        CachedThumbnail(url: result.imageURL.flatMap(URL.init(string:)), side: 82,
-                                        contentMode: .fit, category: category)
+                    if result?.imageURL != nil || !category.isEmpty {
+                        CachedThumbnail(url: result?.imageURL.flatMap(URL.init(string:)), side: 82,
+                                        contentMode: .fit, compartment: Compartment.inferCompartment(name: name, category: category),
+                                        category: category)
                             .frame(width: 88, height: 88)
                             .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
                     } else {
@@ -501,17 +583,14 @@ struct ProductBanner: View {
                 ProductFacts(result: result)
             }
         }
-        .foregroundStyle(Color(red: 1, green: 0.97, blue: 0.88))
         .padding(16)
-        .background(LinearGradient(colors: [Color(red: 0.075, green: 0.25, blue: 0.20),
-                                             Color(red: 0.13, green: 0.39, blue: 0.30)],
-                                   startPoint: .bottomLeading, endPoint: .topTrailing),
-                    in: RoundedRectangle(cornerRadius: 23))
+        .pantryHero()
     }
 }
 
-private struct ProductFacts: View {
+struct ProductFacts: View {
     let result: ScanResult
+    @State private var showIngredients = false
 
     var body: some View {
         if result.nutriscoreGrade != nil || result.novaGroup != nil {
@@ -527,20 +606,34 @@ private struct ProductFacts: View {
             }.font(.footnote.bold())
         }
         if let ingredients = result.ingredients?.nilIfEmpty {
-            DisclosureGroup("Ingredienti") {
+            Button {
+                showIngredients.toggle()
+            } label: {
+                HStack {
+                    Text("Ingredienti")
+                    Spacer()
+                    Image(systemName: showIngredients ? "chevron.up" : "chevron.down")
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showIngredients ? "Espansi" : "Compressi")
+            if showIngredients {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(ingredients).textSelection(.enabled)
                     Text("Verifica ingredienti e allergeni sulla confezione.").bold()
-                }.font(.subheadline).padding(.top, 6)
+                }.font(.subheadline)
             }
-            .font(.subheadline.weight(.semibold))
-            .tint(.white)
         }
         if let url = result.catalogURL {
             Link(destination: url) {
                 Label(result.catalog, systemImage: "arrow.up.right.square")
                     .font(.footnote.weight(.medium))
-            }.tint(.white)
+            }
+            .buttonStyle(.borderless)
+            .tint(.white)
         }
     }
 }
