@@ -17,6 +17,7 @@ struct JoinPantrySheet: View {
             List {
                 joinSection
             }
+            .pantryForm()
             .navigationTitle("Unisciti a una dispensa")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -32,8 +32,7 @@ enum PantryTone: CaseIterable {
 
 // MARK: - PantryDisclosureGroup
 
-/// Sezione espandibile della dispensa con identità di tono unificata.
-/// Header in Material thin, capsule count sullo stesso `tone.accent`.
+/// Mantiene le righe allo stesso livello nella List, senza rientri annidati.
 struct PantryDisclosureGroup<Content: View>: View {
     let title: String
     let icon: String
@@ -44,86 +43,38 @@ struct PantryDisclosureGroup<Content: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(
-        title: String,
-        icon: String,
-        count: Int,
-        tone: PantryTone,
-        isExpanded: Binding<Bool>,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.icon = icon
-        self.count = count
-        self.tone = tone
-        self._isExpanded = isExpanded
-        self.content = content
-    }
-
     var body: some View {
-        DisclosureGroup(isExpanded: animatedBinding) {
-            content()
-        } label: {
-            header
-        }
-        // Unico tint del component: colora il chevron di sistema.
-        .tint(tone.accent)
-        // Animazione scoped, disattivata con Reduce Motion.
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isExpanded)
-    }
-
-    /// Binding che anima il toggle senza intercettare il tap.
-    private var animatedBinding: Binding<Bool> {
-        Binding(
-            get: { isExpanded },
-            set: { newValue in
-                if reduceMotion {
-                    isExpanded = newValue
-                } else {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        isExpanded = newValue
-                    }
-                }
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                isExpanded.toggle()
             }
-        )
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tone.accent)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Text("\(count)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tone.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background {
-                    Capsule()
-                        .fill(tone.accent.opacity(0.14))
-                        .overlay(
-                            Capsule()
-                                .fill(.thinMaterial)
-                                .opacity(0.35)
-                        )
-                }
-                .overlay(
-                    Capsule()
-                        .strokeBorder(tone.accent.opacity(0.28), lineWidth: 0.5)
-                )
-                .clipShape(Capsule())
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(tone.accent)
+                    .frame(width: 24)
+                Text(title)
+                    .foregroundStyle(Color.textPrimary)
+                Spacer(minLength: 0)
+                Text("\(count)")
+                    .monospacedDigit()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .foregroundStyle(Color.textSecondary)
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .pantryRowBackground()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(count) prodotti, \(tone.accessibilityName)")
-        .accessibilityValue(isExpanded ? "espanso" : "compresso")
-        .accessibilityHint(isExpanded ? "Tocca per comprimere" : "Tocca per espandere")
-        .dynamicTypeSize(DynamicTypeSize.xSmall ... DynamicTypeSize.accessibility2)
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 18))
+        .listRowBackground(Color.surface.overlay(tone.accent.opacity(0.10)))
+        .listRowSeparator(.hidden)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel("\(title), \(count) prodotti" + (tone == .neutral ? "" : ", \(tone.accessibilityName)"))
+        .accessibilityValue(isExpanded ? "Espanso" : "Compresso")
+
+        if isExpanded { content() }
     }
 }

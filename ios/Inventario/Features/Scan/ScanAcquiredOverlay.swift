@@ -1,19 +1,6 @@
 import SwiftUI
 import UIKit
 
-// Transient "checkout ping" shown right after a valid enqueue.
-// T5 integration (do NOT add here, ScannerView stays untouched):
-//   @State private var acquired = ScanAcquiredController()
-//   .overlay {
-//       if let pill = acquired.pill {
-//           ScanAcquiredOverlay(barcode: pill.barcode)
-//               .id(pill.id)
-//       }
-//   }
-//   on valid enqueue: acquired.show(barcode: code)
-// Glass lives only on the overlay container via pantryGlassChrome()
-// (ultraThinMaterial fallback < iOS 26 inside the helper); content
-// inside uses plain Terra tokens.
 @Observable
 @MainActor
 final class ScanAcquiredController {
@@ -75,39 +62,14 @@ final class ScanAcquiredController {
 struct ScanAcquiredOverlay: View {
     let barcode: String
 
-    @State private var appeared = false
-
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Color.statusFresh)
-                .accessibilityHidden(true)
-                .scaleEffect(appeared ? 1 : 0.5)
-                .opacity(appeared ? 1 : 0)
-            Text("Acquisito")
-                .font(.headline)
-                .foregroundStyle(Color.textPrimary)
-            Text(barcode)
-                .font(.subheadline.monospaced())
-                .foregroundStyle(Color.textSecondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 20)
-        .pantryGlassChrome()
-        .transition(.opacity.combined(with: .scale(scale: 0.85)))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Codice acquisito \(barcode)")
-        .dynamicTypeSize(.xSmall ... .accessibility2)
-        .onAppear {
-            let reduceMotion = UIAccessibility.isReduceMotionEnabled
-            withAnimation(reduceMotion ? .linear(duration: 0.2) : .spring(duration: 0.35, bounce: 0.4)) {
-                appeared = true
-            }
-        }
-        .onDisappear {
-            appeared = false
-        }
+        Label(barcode, systemImage: "checkmark.circle.fill")
+            .font(.subheadline.monospacedDigit().weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Color(red: 0.075, green: 0.25, blue: 0.20), in: Capsule())
+            .transition(.opacity)
+            .accessibilityLabel("Codice acquisito \(barcode)")
     }
 }

@@ -12,6 +12,7 @@ struct CategoryPicker: View {
     @Binding var selection: String
 
     @State private var showCategoryList = false
+    @State private var query = ""
 
     /// Letto dal registry a ogni render: prima era uno stored property catturato
     /// a init, quindi stale dopo `CategoryRegistry.update(with:)`.
@@ -25,6 +26,7 @@ struct CategoryPicker: View {
 
     var body: some View {
         Button {
+            query = ""
             showCategoryList = true
         } label: {
             HStack {
@@ -54,9 +56,14 @@ struct CategoryPicker: View {
     // MARK: - Sheet a sezioni
 
     private var grouped: [(compartment: String, rows: [(key: String, label: String)])] {
-        Self.groupedRows(
-            categories: categories,
-            compartmentMap: CategoryRegistry.compartmentMap,
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let departments = CategoryRegistry.compartmentMap
+        return Self.groupedRows(
+            categories: categories.filter { entry in
+                term.isEmpty || entry.label.localizedStandardContains(term)
+                    || departments[entry.key]?.localizedStandardContains(term) == true
+            },
+            compartmentMap: departments,
             order: Compartment.supermarketOrder.map(\.rawValue)
         )
     }
@@ -65,8 +72,13 @@ struct CategoryPicker: View {
         NavigationStack {
             List {
                 // Voce per deselezionare (selection = "").
-                Section {
-                    categoryRow(key: "", label: "Nessuna")
+                if query.isEmpty {
+                    Section {
+                        categoryRow(key: "", label: "Nessuna")
+                    }
+                } else if grouped.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                        .pantryListInset()
                 }
                 ForEach(grouped, id: \.compartment) { group in
                     Section {
@@ -78,6 +90,8 @@ struct CategoryPicker: View {
                     }
                 }
             }
+            .pantryForm()
+            .searchable(text: $query, prompt: "Cerca categoria o reparto")
             .navigationTitle("Categoria")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -121,6 +135,9 @@ struct CategoryPicker: View {
     private func compartmentHeader(_ name: String) -> some View {
         if let compartment = Compartment(rawValue: name) {
             Label(compartment.label, systemImage: compartment.icon)
+                .font(.subheadline.bold())
+                .foregroundStyle(Color.pantryMoss)
+                .textCase(nil)
         } else {
             Text(name)
         }

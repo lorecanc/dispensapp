@@ -49,19 +49,51 @@ final class APIClient: Sendable {
         return url
     }
 
+    /// Sonda solo endpoint pubblici. Un indirizzo in prova non riceve il token della dispensa.
+    func checkServer(_ base: URL) async throws -> (categories: Int, departments: Int, database: Bool) {
+        func probe(_ path: String) async throws -> (Int, Data) {
+            var request = URLRequest(url: base.appending(path: path))
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 30
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            return (http.statusCode, data)
+        }
+        let (status, data) = try await probe("health/ready")
+        var ready = false
+        if status == 200 {
+            let check = try Self.decoder.decode([String: String].self, from: data)
+            guard check["status"] == "ready", check["db"] == "ok" else { throw URLError(.badServerResponse) }
+            ready = true
+        } else if status != 404 {
+            throw APIError.http(status: status, message: "Il server non è pronto. Riprova tra poco.")
+        }
+        let (code, raw) = try await probe("api/categories")
+        guard code == 200 else { throw APIError.http(status: code, message: "Categorie non disponibili.") }
+        let registry = try Self.decoder.decode(CategoriesResponse.self, from: raw)
+        guard !registry.categories.isEmpty else { throw URLError(.badServerResponse) }
+        return (registry.categories.count, registry.compartments?.count ?? 0, ready)
+    }
+
     // MARK: - Scan
 
     func scan(barcode: String) async throws -> ScanResult {
-        print("[APIClient] POST /api/scan barcode:", barcode)
         let url = try resolvedBaseURL().appending(path: "api/scan")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try Self.encoder.encode(["barcode": barcode])
-        request.timeoutInterval = 10
+        request.timeoutInterval = 16
 
         let data = try await perform(request)
         return try Self.decoder.decode(ScanResult.self, from: data)
+    }
+
+    func productDetails(barcode: String) async throws -> ScanResult {
+        guard ScanResult.validCode(barcode) else { throw APIError.invalidURL }
+        var request = URLRequest(url: try resolvedBaseURL().appending(path: "api/products/\(barcode)"))
+        request.timeoutInterval = 16
+        return try Self.decoder.decode(ScanResult.self, from: await perform(request))
     }
 
     // MARK: - Contribute to Open Food Facts (via backend)

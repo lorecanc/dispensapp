@@ -1,198 +1,157 @@
 import SwiftUI
 
 extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
-    }
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 struct ManualEntryView: View {
-    @Environment(InventoryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var name: String = ""
-    @State private var brand: String = ""
-    @State private var selectedCategory: String = ""
-    @State private var selectedStorage: String = ""
-    @State private var storageTouched = false
-    @State private var expirationDate = Date().addingTimeInterval(86400 * 30)
-    @State private var quantity = 1
-    @State private var isSaving = false
-    @State private var showError = false
-    @State private var errorMessage = ""
-    @State private var suggestions: [Suggestion] = []
-
-    /// Prefill da tap su suggerimento dispensa (InventoryListView).
-    /// Default vuoti: i call site esistenti restano invariati.
-    let initialName: String
-    let initialCategory: String
-
-    init(initialName: String = "", initialCategory: String = "") {
-        self.initialName = initialName
-        self.initialCategory = initialCategory
-    }
-
-    private var isFormValid: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty
-    }
+    var initialName = ""
+    var initialCategory = ""
+    var initialBarcode = ""
 
     var body: some View {
-        Form {
-            Section("Dettagli prodotto") {
-                TextField("Nome *", text: $name)
-                    .autocorrectionDisabled()
+        ScanPreviewSheet(initialName: initialName, initialCategory: initialCategory, initialBarcode: initialBarcode)
+    }
+}
 
-                if !suggestions.isEmpty {
-                    ForEach(suggestions) { sug in
-                        Button {
-                            name = sug.name
-                            if let cat = sug.category, !cat.isEmpty {
-                                selectedCategory = cat
-                                storageTouched = false
-                            }
-                            suggestions = []
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(sug.name)
-                                        .foregroundStyle(Color.textPrimary)
-                                        .font(.subheadline.weight(.medium))
-                                    if let cat = sug.category {
-                                        Text(CategoryRegistry.displayName(for: cat))
-                                            .font(.caption)
-                                            .foregroundStyle(Color.textSecondary)
-                                    }
-                                }
-                                Spacer()
-                                Text("×\(sug.timesScanned)")
-                                    .font(.caption2)
-                                    .foregroundStyle(Color.textSecondary)
-                            }
-                        }
-                    }
-                }
+/// A nil location follows the selected category until the user overrides it.
+struct ProductStorage: View {
+    @Binding var category: String
+    @Binding var location: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var suggested: String { CategoryRegistry.storageLocation(for: category) }
 
-                TextField("Marca", text: $brand)
-                    .autocorrectionDisabled()
-            }
-
-            Section {
-                CategoryPicker(selection: $selectedCategory)
-                Picker("Conservazione", selection: storageBinding) {
-                    ForEach(CategoryRegistry.storageCodes, id: \.self) { code in
-                        Label {
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 7))
+        VStack(spacing: 13) {
+            CategoryPicker(selection: $category)
+                .frame(minHeight: 40)
+            layout {
+                ForEach(CategoryRegistry.storageCodes, id: \.self) { code in
+                    let selected = code == (location ?? suggested)
+                    Button {
+                        location = code
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: CategoryRegistry.storageIcon(for: code) ?? "archivebox")
+                                .font(.title3)
                             Text(CategoryRegistry.storageLabel(for: code))
-                        } icon: {
-                            if let icon = CategoryRegistry.storageIcon(for: code) {
-                                Image(systemName: icon)
-                            }
+                                .font(.footnote.weight(.semibold))
+                                .minimumScaleFactor(0.85)
                         }
-                        .tag(code)
+                        .frame(maxWidth: .infinity, minHeight: 62)
+                        .padding(.vertical, 4)
+                        .foregroundStyle(selected ? Color.pantryLinen : Color.pantryMoss)
+                        .background(Color.pantryMoss.opacity(selected ? 1 : 0.08), in: RoundedRectangle(cornerRadius: 16))
                     }
-                }
-                .accessibilityLabel("Conservazione")
-                .accessibilityHint("Il default segue la categoria; tocca per sovrascrivere")
-                DatePicker("Data di scadenza", selection: $expirationDate, displayedComponents: .date)
-                QuantityStepper(quantity: $quantity)
-            }
-
-            Section {
-                Group {
-                    if #available(iOS 26.0, *) {
-                        Button {
-                            Task { await saveItem() }
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if isSaving {
-                                    ProgressView()
-                                } else {
-                                    Text("Salva")
-                                        .fontWeight(.semibold)
-                                }
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(Color.pantryMoss)
-                        .disabled(!isFormValid || isSaving)
-                    } else {
-                        Button {
-                            Task { await saveItem() }
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if isSaving {
-                                    ProgressView()
-                                } else {
-                                    Text("Salva")
-                                        .fontWeight(.semibold)
-                                }
-                                Spacer()
-                            }
-                        }
-                        .disabled(!isFormValid || isSaving)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-        }
-        .navigationTitle("Inserimento manuale")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if name.isEmpty && !initialName.isEmpty { name = initialName }
-            if selectedCategory.isEmpty && !initialCategory.isEmpty { selectedCategory = initialCategory }
-        }
-        .task(id: name) {
-            let trimmed = name.trimmingCharacters(in: .whitespaces)
-            guard trimmed.count >= 2 else { suggestions = []; return }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            do {
-                suggestions = try await APIClient.shared.fetchSuggestions(q: trimmed, scope: "pantry")
-            } catch {
-                suggestions = []
+            if location != nil {
+                Button("Segui la categoria · \(CategoryRegistry.storageLabel(for: suggested))") {
+                    location = nil
+                }
+                .font(.footnote.weight(.medium))
+                .buttonStyle(.borderless)
             }
         }
-        .alert("Errore", isPresented: $showError) {
-            Button("OK") { }
-        } message: {
-            Text(errorMessage)
-        }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Annulla") { dismiss() }
+        .padding(.bottom, 6)
+    }
+}
+
+struct ExpiryPicker: View {
+    @Binding var date: Date?
+    let estimated: Bool
+    var category = ""
+    @State private var choosing = false
+    @State private var draft = Date.now
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button {
+                draft = date ?? Date.now
+                choosing = true
+            } label: {
+                HStack {
+                    Text("Scadenza").foregroundStyle(Color.textPrimary)
+                    Spacer()
+                    Label(date?.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "it_IT"))) ?? "Scegli data",
+                          systemImage: date == nil ? "calendar.badge.plus" : "calendar")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.pantryMoss)
+            .sheet(isPresented: $choosing) {
+                NavigationStack {
+                    ScrollView {
+                        DatePicker("Scadenza", selection: $draft, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .environment(\.locale, Locale(identifier: "it_IT"))
+                            .padding()
+                    }
+                    .navigationTitle("Data sulla confezione")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Annulla") { choosing = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Conferma") { date = draft; choosing = false }
+                        }
+                    }
+                }
+                .presentationDetents([.height(475), .large])
+                .tint(Color.pantryMoss)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach([0, 1, 3, 7], id: \.self) { days in
+                        shortcut(days: days)
+                    }
+                }
+            }
+            if date != nil {
+                Button("Rimuovi data") { date = nil }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+            } else {
+                if estimated, let preview = CategoryRegistry.estimatedExpiry(for: category) {
+                    Label("Stima per la categoria · \(preview.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "it_IT"))))",
+                          systemImage: "calendar.badge.clock")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.pantryMoss)
+                }
+                Text(estimated ? "Senza data useremo una stima. Verifica la confezione." : "Senza categoria e data non verrà indicata una scadenza.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.textSecondary)
             }
         }
+        .padding(.vertical, 4)
     }
 
-    // MARK: - Conservazione (T12)
-
-    /// Stesso pattern di ScanPreviewSheet (T11): finché l'utente non tocca il
-    /// picker il valore mostrato è derivato dalla categoria; solo la selezione
-    /// utente viene inviata (nil altrimenti → il backend persiste la derivazione).
-    private var storageBinding: Binding<String> {
-        Binding(
-            get: { storageTouched ? selectedStorage : CategoryRegistry.storageLocation(for: selectedCategory) },
-            set: { selectedStorage = $0; storageTouched = true }
-        )
-    }
-
-    private func saveItem() async {
-        isSaving = true
-        await store.addManual(
-            name: name.trimmingCharacters(in: .whitespaces),
-            brand: brand.trimmingCharacters(in: .whitespaces).nilIfEmpty,
-            expirationDate: expirationDate,
-            category: selectedCategory.nilIfEmpty,
-            quantity: quantity,
-            storageLocation: storageTouched ? selectedStorage : nil
-        )
-        isSaving = false
-        if let error = store.error {
-            errorMessage = error.localizedDescription
-            showError = true
-        } else {
-            dismiss()
+    private func shortcut(days: Int) -> some View {
+        let calendar = Calendar.current
+        let target = calendar.date(byAdding: .day, value: days, to: .now) ?? .now
+        let selected = date.map { calendar.isDate($0, inSameDayAs: target) } ?? false
+        let text = days == 0 ? "Oggi" : days == 1 ? "Domani" : "+\(days) g"
+        return Button {
+            date = target
+        } label: {
+            Text(text)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(selected ? Color.surface : Color.pantryMoss)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Color.pantryMoss.opacity(selected ? 1 : 0.1), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(days > 1 ? "Tra \(days) giorni" : text)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

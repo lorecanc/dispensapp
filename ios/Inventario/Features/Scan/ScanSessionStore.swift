@@ -17,6 +17,9 @@ struct ScanQueueItem: Identifiable, Sendable {
     var result: ScanResult?
     var errorMessage: String?
     let createdAt: Date
+    var quantity = 1
+    var expiration: Date?
+    var ready: Bool { state == .found && result?.productName != nil }
 }
 
 @Observable
@@ -46,25 +49,14 @@ final class ScanSessionStore {
     @discardableResult
     func enqueue(_ barcode: String?) -> UUID? {
         guard let code = barcode?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !code.isEmpty
+              ScanResult.validCode(code), queue.count < maxQueueSize
         else { return nil }
         let now = Date()
         if let last = lastSeen[code], now.timeIntervalSince(last) < cooldown {
             return nil
         }
-        if queue.contains(where: { $0.barcode == code && ($0.state == .pending || $0.state == .loading) }) {
-            return nil
-        }
+        guard !queue.contains(where: { $0.barcode == code }) else { return nil }
         lastSeen[code] = now
-        while queue.count >= maxQueueSize {
-            if let finished = queue.firstIndex(where: {
-                $0.state == .found || $0.state == .notFound || $0.state == .error
-            }) {
-                queue.remove(at: finished)
-            } else {
-                queue.removeFirst()
-            }
-        }
         let item = ScanQueueItem(
             id: UUID(),
             barcode: code,
@@ -117,9 +109,13 @@ final class ScanSessionStore {
         queue[index].errorMessage = errorMessage
     }
 
-    // Drop items already saved to inventory; caller saves first.
-    func clearSaved() {
-        queue.removeAll(where: { $0.state == .found })
+    /// Conserva le correzioni sui prodotti rimasti in coda dopo un salvataggio parziale.
+    func applyReview(_ reviewed: [ScanQueueItem]) {
+        for item in reviewed {
+            guard let index = queue.firstIndex(where: { $0.id == item.id }) else { continue }
+            queue[index].quantity = item.quantity
+            queue[index].expiration = item.expiration
+        }
     }
 
     func clear() {

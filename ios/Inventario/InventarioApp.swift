@@ -44,7 +44,7 @@ struct InventarioApp: App {
     }
 
     private static func inviteToken(from url: URL) -> String? {
-        guard url.scheme?.lowercased() == "inventario" else { return nil }
+        guard let scheme = url.scheme?.lowercased(), scheme == "dispensa" || scheme == "inventario" else { return nil }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         if let raw = components.queryItems?.first(where: { $0.name == "token" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             return isValidInviteToken(raw) ? raw : nil

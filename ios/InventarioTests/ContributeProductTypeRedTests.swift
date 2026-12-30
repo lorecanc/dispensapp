@@ -23,7 +23,14 @@ final class ContributeProductTypeRedTests: XCTestCase {
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
         override func startLoading() {
-            Self.lastRequest = request
+            // L'API async di URLSession (data(for:)) può trasferire il body via
+            // httpBodyStream lasciando httpBody nil: risolviamo il body dallo stream
+            // così le asserzioni possono ispezionarlo. Le asserzioni restano invariate.
+            var captured = request
+            if captured.httpBody == nil, let stream = captured.httpBodyStream {
+                captured.httpBody = Self.readAll(from: stream)
+            }
+            Self.lastRequest = captured
             let url = request.url!
             let payload = #"{"ok":true,"code":"8001234567890","message":null}"#.data(using: .utf8)!
             let response = HTTPURLResponse(
@@ -33,6 +40,22 @@ final class ContributeProductTypeRedTests: XCTestCase {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: payload)
             client?.urlProtocolDidFinishLoading(self)
+        }
+
+        private static func readAll(from stream: InputStream) -> Data {
+            stream.open()
+            defer { stream.close() }
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 8192)
+            while true {
+                let n = stream.read(&buffer, maxLength: buffer.count)
+                if n > 0 {
+                    data.append(contentsOf: buffer.prefix(n))
+                } else {
+                    break  // 0 = EOF, <0 = errore
+                }
+            }
+            return data
         }
 
         override func stopLoading() {}

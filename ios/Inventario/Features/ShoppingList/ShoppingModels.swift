@@ -244,3 +244,36 @@ enum Compartment: String, CaseIterable, Hashable {
         return .dispensaSecca
     }
 }
+
+enum ShoppingScope: String, CaseIterable {
+    case all = "Tutti"
+    case remaining = "Da prendere"
+    case done = "Presi"
+
+    func includes(_ item: ShoppingListItem) -> Bool {
+        switch self {
+        case .all: true
+        case .remaining: !item.checked
+        case .done: item.checked
+        }
+    }
+}
+
+extension ShoppingList {
+    func matching(_ query: String) -> [ShoppingListItem] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return items }
+        return items.filter {
+            $0.name.localizedStandardContains(term) || Compartment.resolved(for: $0).label.localizedStandardContains(term)
+        }
+    }
+
+    func pendingQuantity(for name: String) -> Int {
+        let target = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.reduce(0) { count, item in
+            let sameName = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                .localizedCaseInsensitiveCompare(target) == .orderedSame
+            return !item.checked && sameName ? count + item.quantity : count
+        }
+    }
+}

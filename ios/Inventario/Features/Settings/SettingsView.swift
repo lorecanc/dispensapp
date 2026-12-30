@@ -5,11 +5,15 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var apiURL: String = APIConfig.baseURLString
     @State private var connectionStatus: ConnectionStatus?
-    @State private var showExportShare = false
+    @State private var editingServer = false
+    @State private var activeURL = APIConfig.baseURLString
+    @State private var confirmServer = false
+    private var draft: String { apiURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—" }
 
     enum ConnectionStatus: Equatable {
         case testing
-        case success
+        case success(Int, Int, Bool)
         case failure(String)
 
         var color: Color {
@@ -31,7 +35,9 @@ struct SettingsView: View {
         var label: String {
             switch self {
             case .testing: return "Verifica in corso..."
-            case .success: return "Connessione riuscita"
+            case .success(let categories, let departments, let ready):
+                let result = ready ? "Database connesso" : "Database non verificabile"
+                return "\(result) · \(categories) categorie · \(departments) reparti"
             case .failure(let msg): return msg
             }
         }
@@ -40,34 +46,60 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Server") {
-                    TextField("URL API", text: $apiURL)
-                        .keyboardType(.URL)
-                        .autocapitalization(.none)
-                        .autocorrectionDisabled()
-                        .onChange(of: apiURL) { _, newValue in
-                            APIConfig.baseURLString = newValue
-                            connectionStatus = nil
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Connessione", systemImage: "network")
+                            .font(.system(.title2, design: .serif, weight: .bold))
+                        Text(APIConfig.validatedBase(activeURL)?.host ?? "Indirizzo non valido")
+                            .font(.subheadline.monospaced())
+                            .foregroundStyle(Color.textSecondary)
+                        if let status = connectionStatus {
+                            Label(status.label, systemImage: status.icon)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(status.color)
                         }
-
-                    Button {
-                        Task { await testConnection() }
-                    } label: {
-                        HStack {
-                            Text("Test connessione")
-                            Spacer()
-                            if let status = connectionStatus {
-                                Image(systemName: status.icon)
-                                    .foregroundStyle(status.color)
+                        Button {
+                            Task { await testConnection() }
+                        } label: {
+                            if connectionStatus == .testing {
+                                ProgressView()
+                            } else {
+                                Label(draft == activeURL ? "Verifica connessione" : "Verifica nuovo server",
+                                      systemImage: "arrow.triangle.2.circlepath")
                             }
                         }
+                        .buttonStyle(PantryActionStyle(secondary: true))
+                        .disabled(connectionStatus == .testing || APIConfig.validatedBase(draft) == nil)
+                    }.padding(.vertical, 8)
+                    DisclosureGroup("Indirizzo del server", isExpanded: $editingServer) {
+                        TextField("URL API", text: $apiURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onChange(of: apiURL) { _, _ in connectionStatus = nil }
+                        if APIConfig.validatedBase(draft) == nil {
+                            Text("Inserisci un indirizzo HTTP o HTTPS completo.").foregroundStyle(Color.statusExpired)
+                                .font(.footnote)
+                        }
+                        if draft != APIConfig.production {
+                            Button("Ripristina indirizzo di produzione") { apiURL = APIConfig.production }
+                        }
+                        if draft != activeURL {
+                            Button("Usa questo server") { confirmServer = true }
+                                .disabled(APIConfig.validatedBase(draft) == nil || connectionStatus == .testing)
+                            Button("Annulla modifica") { apiURL = activeURL }
+                        }
+                    }
+                } footer: {
+                    if draft != activeURL {
+                        Text("L’indirizzo è in prova. La verifica non invia il token della dispensa.")
                     }
                 }
 
                 Section("Esportazione") {
                     ShareLink(
                         item: store.exportedMarkdown ?? "Nessun dato disponibile.",
-                        subject: Text("Inventario Dispensa"),
+                        subject: Text("Dispensa"),
                         message: Text("Ecco l'elenco dei prodotti in dispensa.")
                     ) {
                         Label("Condividi dispensa", systemImage: "square.and.arrow.up")
@@ -78,7 +110,7 @@ struct SettingsView: View {
                         Task { await store.exportMarkdown() }
                     } label: {
                         HStack {
-                            Text("Genera esportazione")
+                            Label("Genera esportazione", systemImage: "doc.badge.plus")
                             Spacer()
                             if store.exportedMarkdown != nil {
                                 Image(systemName: "checkmark")
@@ -92,16 +124,27 @@ struct SettingsView: View {
 
                 Section("Informazioni") {
                     HStack {
-                        Text("Versione")
+                        Label("Versione", systemImage: "info.circle")
                         Spacer()
-                        Text("1.0.0")
+                        Text(version)
                             .foregroundStyle(Color.textSecondary)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Versione 1.0.0")
+                    .accessibilityLabel("Versione \(version)")
                 }
             }
+            .pantryForm()
             .navigationTitle("Impostazioni")
+            .alert("Cambiare server?", isPresented: $confirmServer) {
+                Button("Annulla", role: .cancel) {}
+                Button("Usa server") {
+                    APIConfig.baseURLString = draft
+                    activeURL = draft
+                    editingServer = false
+                }
+            } message: {
+                Text("Le prossime richieste, con il token e i dati della dispensa, verranno inviate a \(draft). Usa solo un server di fiducia.")
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -112,12 +155,16 @@ struct SettingsView: View {
     }
 
     private func testConnection() async {
+        let target = draft
+        guard let url = APIConfig.validatedBase(target), connectionStatus != .testing else { return }
         connectionStatus = .testing
         do {
-            _ = try await store.client.listPantries()
-            connectionStatus = .success
+            let result = try await store.client.checkServer(url)
+            guard draft == target else { return }
+            connectionStatus = .success(result.categories, result.departments, result.database)
         } catch {
-            connectionStatus = .failure(error.localizedDescription)
+            guard draft == target else { return }
+            connectionStatus = .failure("Verifica non riuscita. Controlla l’indirizzo e la rete.")
         }
     }
 }

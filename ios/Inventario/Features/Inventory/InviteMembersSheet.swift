@@ -13,6 +13,7 @@ struct InviteMembersSheet: View {
                 inviteSection
                 membersSection
             }
+            .pantryForm()
             .navigationTitle("Membri dispensa")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

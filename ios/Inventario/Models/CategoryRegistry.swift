@@ -64,6 +64,13 @@ enum CategoryRegistry {
         }
     }
 
+    /// Anteprima della stima del server. La data esplicita rimane sempre separata.
+    static func estimatedExpiry(for category: String, from day: Date = .now) -> Date? {
+        lock.lock(); defer { lock.unlock() }
+        guard let days = current.shelfLife[category], days > 0 else { return nil }
+        return Calendar.current.date(byAdding: .day, value: days, to: day)
+    }
+
     // MARK: - Update from /api/categories
 
     /// Replaces the embedded snapshot with the GET /api/categories response.
@@ -85,7 +92,10 @@ enum CategoryRegistry {
             categories: response.categories.map { (key: $0.key, label: $0.label) },
             compartmentMap: response.compartmentMap,
             storageDefaults: payloadDefaults.isEmpty ? current.storageDefaults : payloadDefaults,
-            storageLabels: payloadLabels.isEmpty ? current.storageLabels : payloadLabels
+            storageLabels: payloadLabels.isEmpty ? current.storageLabels : payloadLabels,
+            shelfLife: Dictionary(response.categories.compactMap { entry in
+                entry.shelfLifeDays.map { (entry.key, $0) }
+            }, uniquingKeysWith: { first, _ in first })
         )
     }
 
@@ -102,6 +112,7 @@ enum CategoryRegistry {
         var compartmentMap: [String: String]
         var storageDefaults: [String: String]
         var storageLabels: [String: String]
+        var shelfLife: [String: Int] = [:]
     }
 
     /// Offline fallback: static copy of the backend registry

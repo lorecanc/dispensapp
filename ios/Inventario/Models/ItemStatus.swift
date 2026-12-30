@@ -22,6 +22,14 @@ enum ItemStatus: String, CaseIterable {
         }
     }
 
+    var sectionTitle: String {
+        switch self {
+        case .ok: "In ordine"
+        case .expired: "Scaduti"
+        case .expiringSoon: "In scadenza"
+        }
+    }
+
     var label: String {
         switch self {
         case .ok: return "Ok"

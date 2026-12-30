@@ -1,8 +1,17 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(InventoryStore.self) private var inventory
+    @State private var shopping = ShoppingStore()
+
     var body: some View {
         tabContent
+            .tint(Color.pantryMoss)
+            .environment(shopping)
+            .onChange(of: inventory.selectedPantryId) {
+                // Le richieste ancora in volo restano legate alla vecchia dispensa.
+                shopping = ShoppingStore()
+            }
     }
 
     @ViewBuilder
@@ -16,7 +25,7 @@ struct ContentView: View {
                 }
                 Tab("Spesa", systemImage: "cart") {
                     NavigationStack {
-                        ShoppingListView()
+                        ShoppingListView().id(ObjectIdentifier(shopping))
                     }
                 }
             }
@@ -31,7 +40,7 @@ struct ContentView: View {
                 }
                 Tab("Spesa", systemImage: "cart") {
                     NavigationStack {
-                        ShoppingListView()
+                        ShoppingListView().id(ObjectIdentifier(shopping))
                     }
                 }
             }
@@ -46,7 +55,7 @@ struct ContentView: View {
                 }
 
                 NavigationStack {
-                    ShoppingListView()
+                    ShoppingListView().id(ObjectIdentifier(shopping))
                 }
                 .tabItem {
                     Label("Spesa", systemImage: "cart")

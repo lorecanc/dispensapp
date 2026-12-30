@@ -254,3 +254,16 @@ final class CategoryRegistryTests: XCTestCase {
         XCTAssertEqual(Compartment.inferCompartment(name: "Acqua frizzante", category: "cheeses"), .salumiEFormaggi)
     }
 }
+
+extension CategoryRegistryTests {
+    func testEstimatedExpiryUsesCurrentRegistryOnly() throws {
+        let json = Data(#"{"categories":[{"key":"pasta","label":"Pasta","shelf_life_days":100}],"compartment_map":{}}"#.utf8)
+        CategoryRegistry.update(with: try JSONDecoder().decode(CategoriesResponse.self, from: json))
+        let start = Date()
+        XCTAssertEqual(CategoryRegistry.estimatedExpiry(for: "pasta", from: start),
+                       Calendar.current.date(byAdding: .day, value: 100, to: start))
+        XCTAssertNil(CategoryRegistry.estimatedExpiry(for: "unmapped"))
+        CategoryRegistry.resetToEmbedded()
+        XCTAssertNil(CategoryRegistry.estimatedExpiry(for: "pasta"))
+    }
+}

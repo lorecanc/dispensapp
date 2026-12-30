@@ -36,6 +36,60 @@ struct InventoryItem: Codable, Identifiable, Equatable {
     }
 }
 
+extension InventoryItem {
+    var storageCode: String {
+        storageLocation ?? CategoryRegistry.storageLocation(for: category ?? "")
+    }
+
+    var compartment: Compartment {
+        Compartment.inferCompartment(name: name, category: category)
+    }
+
+    func matches(_ query: String, compartment selected: Compartment?, storage: String?) -> Bool {
+        if let selected, compartment != selected { return false }
+        if let storage, storageCode != storage { return false }
+        guard !query.isEmpty else { return true }
+        return [name, brand, barcode, category, category.map(CategoryRegistry.displayName(for:))]
+            .compactMap { $0 }
+            .contains { $0.localizedStandardContains(query) }
+    }
+
+    /// L'API restituisce date senza ora. Il decoder usa mezzanotte UTC.
+    private static let dateCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    var fullExpiryDate: String? {
+        var format = Date.FormatStyle.dateTime.day().month(.wide).year().locale(Locale(identifier: "it_IT"))
+        format.timeZone = .gmt
+        return expirationDate?.formatted(format)
+    }
+
+    func expiryText(now: Date = .now, timeZone: TimeZone = .current) -> String? {
+        guard let expirationDate else { return nil }
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = timeZone
+        let utc = Self.dateCalendar
+        let today = local.dateComponents([.year, .month, .day], from: now)
+        guard let start = utc.date(from: today),
+              let days = utc.dateComponents([.day], from: start, to: expirationDate).day else { return fullExpiryDate }
+        let text: String
+        switch days {
+        case -1: text = "Ieri"
+        case 0: text = "Oggi"
+        case 1: text = "Domani"
+        case 2...6: text = "Tra \(days) giorni"
+        default:
+            var format = Date.FormatStyle.dateTime.day().month(.abbreviated).locale(Locale(identifier: "it_IT"))
+            format.timeZone = utc.timeZone
+            text = expirationDate.formatted(utc.component(.year, from: expirationDate) == today.year ? format : format.year())
+        }
+        return isEstimated ? "≈ \(text)" : text
+    }
+}
+
 extension JSONDecoder.DateDecodingStrategy {
     // Shared formatters (configured once, never mutated afterwards) to avoid
     // allocating a formatter per decoded date field. Both formatter types are

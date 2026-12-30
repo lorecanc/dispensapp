@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class ShoppingStore {
     var lists: [ShoppingList] = []
+    private(set) var toggling: Set<Int> = []
     var selectedListId: Int?
     var isLoading = false
     var error: APIError?
@@ -111,7 +112,9 @@ final class ShoppingStore {
     }
 
     func toggleChecked(pantryId: Int, item: ShoppingListItem) async {
-        guard let listId = selectedList?.id else { return }
+        guard let listId = selectedList?.id, item.shoppingListId == listId,
+              toggling.insert(item.id).inserted else { return }
+        defer { toggling.remove(item.id) }
         // Toggle ottimistico per UI reattiva, revert su errore
         if let lIdx = lists.firstIndex(where: { $0.id == listId }),
            let iIdx = lists[lIdx].items.firstIndex(where: { $0.id == item.id }) {

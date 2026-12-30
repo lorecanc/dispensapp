@@ -1,22 +1,6 @@
 import SwiftUI
 
-// MARK: - Terra "Dispensa Terra" Palette
-
-/// Asset Catalog palette "Dispensa Terra".
-/// Each color defines Light / Dark (and High Contrast placeholder) variants in srgb.
-///
-/// | Token             | Light     | Dark      |
-/// |-------------------|-----------|-----------|
-/// | PantryMoss        | #6B7E5B   | #A8C09A   |
-/// | PantryTerracotta  | #C17A56   | #E8A07A   |
-/// | PantryCream       | #F7F3EC   | #1E1E1C   |
-/// | PantryLinen       | #FFFFFF   | #2C2C2E   |
-/// | PantryEspresso    | #2B241E   | #F5F1E8   |
-/// | PantryStone       | #8A827A   | #A8A29A   |
-/// | PantryOat         | #E8E0D3   | #3A3632   |
-/// | StatusFresh       | #5A8F5E   | #7BC080   |
-/// | StatusSoon        | #C99A3A   | #E6B84A   |
-/// | StatusExpired     | #B95C4A   | #E07A65   |
+// Colori adattivi dal catalogo, condivisi tra dispensa, spesa e moduli.
 extension Color {
     // Raw palette — 1:1 with Assets.xcassets Color Sets
     static let pantryMoss = Color("PantryMoss")
@@ -37,7 +21,7 @@ extension Color {
     static let surface = Color("PantryLinen")
     /// Secondary surface / section background, separators (oat).
     static let surfaceSecondary = Color("PantryOat")
-    /// Primary text (espresso / light cream).
+    /// Primary text (deep green / light cream).
     static let textPrimary = Color("PantryEspresso")
     /// Secondary text / captions (stone).
     static let textSecondary = Color("PantryStone")

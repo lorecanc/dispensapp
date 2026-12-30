@@ -1,28 +1,22 @@
 import SwiftUI
-import VisionKit
 
 struct ShoppingListView: View {
+    @State private var shoppingMessage = ""
     @Environment(InventoryStore.self) private var pantryStore
-    @State private var store = ShoppingStore()
-    @State private var newItemName = ""
-    @State private var newItemQuantity = 1
-    @State private var suggestionQuery = ""
+    @Environment(ShoppingStore.self) private var store
+    @State private var query = ""
+    @State private var scope: ShoppingScope = .all
+    @State private var showEntry = false
     @State private var showMarkdownSheet = false
     @State private var showCreateListSheet = false
     @State private var showManageListsSheet = false
     @State private var showDeleteConfirm = false
     @State private var pendingDeleteList: ShoppingList?
     @State private var newListName = ""
-    @State private var isAddExpanded = false
-    @State private var showAddChoice = false
     @State private var showShoppingScanner = false
-    @State private var selectedCategory = ""
-    @State private var pendingAdd: ShoppingAddMethod?
     @State private var expandedCompartments: Set<String> = Set(Compartment.supermarketOrder.map(\.rawValue))
 
-    // Raggruppamento per comparto inferito (se item ha compartment salvato usalo, altrimenti inferisci da nome)
-    private var groupedItems: [(Compartment, [ShoppingListItem])] {
-        guard let items = store.selectedList?.items else { return [] }
+    private func groupedItems(_ items: [ShoppingListItem]) -> [(Compartment, [ShoppingListItem])] {
         let grouped = Dictionary(grouping: items) { item in
             Compartment.resolved(for: item)
         }
@@ -30,10 +24,6 @@ struct ShoppingListView: View {
             guard let arr = grouped[comp], !arr.isEmpty else { return nil }
             return (comp, arr)
         }
-    }
-
-    private func isExpanded(_ comp: Compartment) -> Bool {
-        expandedCompartments.contains(comp.rawValue)
     }
 
     private func binding(for comp: Compartment) -> Binding<Bool> {
@@ -51,181 +41,26 @@ struct ShoppingListView: View {
             Color.pantryCream.ignoresSafeArea()
 
             List {
-                if store.lists.isEmpty && !store.isLoading {
-                    Section {
-                        EmptyStateView(
-                            imageName: "cart",
-                            title: "Nessuna lista",
-                            message: "Crea la tua prima lista della spesa."
-                        )
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-
-                        Button {
-                            showCreateListSheet = true
-                        } label: {
-                            Label("Crea lista Spesa", systemImage: "plus.circle.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .tint(Color.pantryMoss)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    }
-                } else {
-                    // Add item: pill disclosure + card espandibile, add diretto su Invio
-                    Section {
-                        VStack(spacing: 12) {
-                            Button {
-                                showAddChoice = true
-                            } label: {
-                                HStack {
-                                    Label("Aggiungi prodotto", systemImage: "plus.circle")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.pantryMoss)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.pantryMoss)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
-                                .background {
-                                    Capsule()
-                                        .fill(.regularMaterial)
-                                        .overlay(Capsule().fill(Color.pantryLinen.opacity(0.35)))
-                                        .overlay(Capsule().strokeBorder(Color.pantryOat, lineWidth: 0.5))
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Aggiungi prodotto")
-                            .accessibilityHint("Scegli tra scansione codice e inserimento manuale")
-                            .sheet(isPresented: $showAddChoice) {
-                                addChoiceSheet
-                            }
-                            .onChange(of: showAddChoice) { _, isPresented in
-                                guard !isPresented, let pending = pendingAdd else { return }
-                                pendingAdd = nil
-                                switch pending {
-                                case .scanner:
-                                    showShoppingScanner = true
-                                case .manual:
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        isAddExpanded = true
-                                    }
-                                }
-                            }
-
-                            if isAddExpanded {
-                                addItemSection
-                                    .padding(12)
-                                    .pantryCardBackground(cornerRadius: 14)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-                    .listSectionSeparator(.hidden, edges: .bottom)
-
-                    // Suggestions (debounced)
-                    if !store.suggestions.isEmpty {
-                        Section {
-                            ForEach(store.suggestions) { sug in
-                                Button {
-                                    newItemName = sug.name
-                                    suggestionQuery = sug.name
-                                    // Inferisci comparto da categoria se disponibile, altrimenti da nome
-                                    let inferred: String? = {
-                                        if let cat = sug.category {
-                                            return Compartment.inferCompartment(fromCategory: cat).rawValue
-                                        }
-                                        return Compartment.inferCompartment(fromName: sug.name).rawValue
-                                    }()
-                                    Task {
-                                        await store.addItem(pantryId: pantryStore.selectedPantryId, name: sug.name, quantity: newItemQuantity, compartment: inferred)
-                                        if store.error == nil {
-                                            newItemName = ""
-                                            suggestionQuery = ""
-                                            store.suggestions = []
-                                        }
-                                    }
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(sug.name)
-                                                .foregroundStyle(Color.textPrimary)
-                                                .font(.subheadline.weight(.medium))
-                                            if let cat = sug.category {
-                                                Text(CategoryRegistry.displayName(for: cat))
-                                                    .font(.caption)
-                                                    .foregroundStyle(Color.textSecondary)
-                                            }
-                                        }
-                                        Spacer()
-                                        Text("×\(sug.timesScanned)")
-                                            .font(.caption2)
-                                            .foregroundStyle(Color.textSecondary)
-                                        Image(systemName: "plus.circle.fill")
-                                            .foregroundStyle(Color.pantryMoss)
-                                    }
-                                }
-                            }
-                        } header: {
-                            Label("Suggerimenti", systemImage: "lightbulb")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.pantryMoss)
-                                .textCase(nil)
-                        }
-                        .listSectionSeparator(.hidden, edges: .bottom)
-                    }
-
-                    // Gruppi per comparto — DisclosureGroup collassabili (default expanded)
-                    if let selected = store.selectedList, selected.items.isEmpty {
-                        Section {
-                            Text("Lista vuota — aggiungi prodotti sopra.")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.textSecondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 8)
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        }
+                if store.lists.isEmpty {
+                    if store.isLoading {
+                        ProgressView("Caricamento liste…")
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                            .pantryListInset()
                     } else {
-                        ForEach(groupedItems, id: \.0.rawValue) { compartment, items in
-                            Section {
-                                PantryDisclosureGroup(
-                                    title: compartment.label,
-                                    icon: compartment.icon,
-                                    count: items.count,
-                                    tone: .neutral,
-                                    isExpanded: binding(for: compartment)
-                                ) {
-                                    ForEach(items) { item in
-                                        shoppingRow(item: item)
-                                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                                            .listRowBackground(Color.clear)
-                                            .listRowSeparator(.hidden)
-                                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                                Button(role: .destructive) {
-                                                    Task { await store.deleteItem(pantryId: pantryStore.selectedPantryId, itemId: item.id) }
-                                                } label: {
-                                                    Label("Elimina", systemImage: "trash")
-                                                }
-                                                .tint(Color.statusExpired)
-                                                .accessibilityLabel("Elimina \(item.name) dalla spesa")
-                                                .accessibilityHint("Rimuove il prodotto dalla lista della spesa")
-                                            }
-                                    }
-                                }
+                        EmptyStateView(
+                            artwork: .basket,
+                            title: "Lista della spesa",
+                            message: "Crea la prima lista e spunta i prodotti mentre fai la spesa."
+                        ) {
+                            Button { showCreateListSheet = true } label: {
+                                Label("Crea lista", systemImage: "plus")
                             }
-                            .listSectionSeparator(.hidden, edges: .bottom)
+                            .buttonStyle(PantryActionStyle())
                         }
+                        .pantryListInset()
                     }
-
+                } else if let list = store.selectedList {
+                    listContent(list)
                 }
             }
             .listStyle(.insetGrouped)
@@ -233,13 +68,19 @@ struct ShoppingListView: View {
             .background(Color.pantryCream)
             .listSectionSpacing(12)
         }
-        .navigationTitle(store.selectedList?.name ?? "Spesa")
-        .searchable(text: $suggestionQuery, prompt: "Cerca suggerimenti...")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Cerca prodotto o reparto")
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: store.selectedList?.id) {
+            scope = .all
+            query = ""
+            expandedCompartments = Set(Compartment.supermarketOrder.map(\.rawValue))
+        }
         .refreshable {
             await store.fetchLists(pantryId: pantryStore.selectedPantryId)
         }
         .overlay(alignment: .top) {
-            if let error = store.error {
+            if let error = store.error, !showEntry {
                 BannerView(message: error.localizedDescription, style: .error, autoDismiss: true) {
                     store.error = nil
                 }
@@ -249,7 +90,13 @@ struct ShoppingListView: View {
             ToolbarItem(placement: .topBarLeading) {
                 listManagementMenu
             }
-            // Unico Menu overflow (nessun duplicato).
+            if store.selectedList != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showShoppingScanner = true } label: {
+                        Label("Scansiona codice a barre", systemImage: "barcode.viewfinder")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
@@ -266,26 +113,17 @@ struct ShoppingListView: View {
                         Label("Nuova lista", systemImage: "plus")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
                 .tint(Color.pantryMoss)
                 .accessibilityLabel("Altre azioni spesa")
             }
         }
         .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-        .task(id: pantryStore.selectedPantryId) {
-            // Single source pantry via @Environment; ShoppingStore non ha stato proprio.
+        .task {
             await store.fetchLists(pantryId: pantryStore.selectedPantryId)
         }
-        .task(id: suggestionQuery) {
-            if suggestionQuery.trimmingCharacters(in: .whitespaces).count < 2 {
-                store.suggestions = []
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await store.fetchSuggestions(q: suggestionQuery)
-        }
+        .shoppingConfirmation($shoppingMessage)
         .sheet(isPresented: $showMarkdownSheet) {
             markdownSheet
         }
@@ -295,12 +133,113 @@ struct ShoppingListView: View {
         .sheet(isPresented: $showCreateListSheet) {
             createListSheet
         }
+        .sheet(isPresented: $showEntry) {
+            ShoppingEntrySheet(name: query) { message in
+                shoppingMessage = message
+                query = ""
+                if scope == .done { scope = .all }
+            }
+        }
         .sheet(isPresented: $showShoppingScanner) {
-            ShoppingScannerSheet(store: store, pantryId: pantryStore.selectedPantryId)
+            ScannerViewWrapper(forShopping: true)
         }
     }
 
-    // MARK: - Add item form (solo nome + quantità)
+    @ViewBuilder
+    private func listContent(_ list: ShoppingList) -> some View {
+        let matches = list.matching(query)
+        let visible = matches.filter(scope.includes)
+        Section {
+            VStack(spacing: 10) {
+                if query.isEmpty {
+                    shoppingHeader(list)
+                }
+                if !list.items.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(ShoppingScope.allCases, id: \.self) { option in
+                                ListScopeButton(title: option.rawValue, count: matches.filter(option.includes).count,
+                                                selected: option == scope) {
+                                    scope = option
+                                }
+                            }
+                        }
+                    }
+                    .sensoryFeedback(.selection, trigger: scope)
+                }
+            }
+            .pantryListInset()
+        }
+        if visible.isEmpty {
+            emptyResults(list)
+                .pantryListInset()
+        } else {
+            ForEach(groupedItems(visible), id: \.0.rawValue) { compartment, items in
+                Section {
+                    PantryDisclosureGroup(
+                        title: compartment.label, icon: compartment.icon, count: items.count,
+                        tone: .neutral, isExpanded: binding(for: compartment)
+                    ) {
+                        ForEach(items) { item in
+                            shoppingRow(item: item)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowBackground(Color.surface)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        Task { await store.deleteItem(pantryId: pantryStore.selectedPantryId, itemId: item.id) }
+                                    } label: {
+                                        Label("Elimina", systemImage: "trash")
+                                    }
+                                    .tint(Color.statusExpired)
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func emptyResults(_ list: ShoppingList) -> some View {
+        let finished = !list.items.isEmpty && scope == .remaining && query.isEmpty
+        return VStack(spacing: 10) {
+            Image(systemName: finished ? "checkmark.seal.fill" : query.isEmpty ? "basket" : "magnifyingglass")
+                .font(.largeTitle)
+                .foregroundStyle(Color.pantryMoss)
+            Text(finished ? "Hai preso tutto!" : !query.isEmpty ? "Nessun risultato" :
+                    list.items.isEmpty ? "Aggiungi il primo prodotto" : "Ancora nessun acquisto")
+                .font(.system(.title3, design: .serif, weight: .bold))
+                .foregroundStyle(Color.textPrimary)
+            if let name = query.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+                Button {
+                    showEntry = true
+                } label: {
+                    Label("Aggiungi “\(name)”", systemImage: "plus").lineLimit(2)
+                }
+                .buttonStyle(PantryActionStyle())
+            }
+            if scope != .all || !query.isEmpty {
+                Button("Mostra tutti") {
+                    scope = .all
+                    query = ""
+                }
+                .buttonStyle(PantryActionStyle(secondary: true))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(18)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func shoppingHeader(_ list: ShoppingList) -> some View {
+        let total = list.items.count
+        let checked = list.items.filter(\.checked).count
+        return PantryHeader(
+            artwork: .basket,
+            title: "Spesa",
+            summary: total == 0 ? "Lista vuota" : checked == total ? "Spesa completata" : "\(checked) su \(total) nel carrello",
+            progress: total == 0 ? nil : Double(checked) / Double(total)
+        ) { showEntry = true }
+    }
 
     // Gestione liste: Picker nel Menu leading + sheet di gestione (tap nome).
     private var listManagementMenu: some View {
@@ -324,6 +263,7 @@ struct ShoppingListView: View {
             }
         } label: {
             HStack(spacing: 4) {
+                Image(systemName: "list.bullet")
                 Text(store.selectedList?.name ?? "Spesa")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.pantryMoss)
@@ -340,164 +280,29 @@ struct ShoppingListView: View {
         .accessibilityValue(store.selectedList?.name ?? "Spesa")
     }
 
-    private var addItemSection: some View {
-        VStack(spacing: 12) {
-            TextField("Nome prodotto", text: $newItemName, prompt: Text("Es. Pasta"))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .accessibilityHint("Invio per aggiungere")
-                .onSubmit {
-                    Task {
-                        guard !newItemName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                        let trimmed = newItemName.trimmingCharacters(in: .whitespaces)
-                        let compartment: String? = selectedCategory.isEmpty
-                            ? nil
-                            : Compartment.inferCompartment(fromCategory: selectedCategory).rawValue
-                        await store.addItem(pantryId: pantryStore.selectedPantryId, name: trimmed, quantity: newItemQuantity, compartment: compartment)
-                        if store.error == nil {
-                            newItemName = ""
-                            suggestionQuery = ""
-                            selectedCategory = ""
-                            store.suggestions = []
-                        }
-                    }
-                }
-                .onChange(of: newItemName) { _, new in
-                    if new.count >= 2 { suggestionQuery = new }
-                }
-
-            CategoryPicker(selection: $selectedCategory)
-
-            HStack(spacing: 12) {
-                QuantityStepper(quantity: $newItemQuantity)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    // MARK: - Add choice (stessa UX della dispensa)
-
-    /// Scelta dal foglio "Aggiungi prodotto". L'azione effettiva è rimandata
-    /// alla chiusura del foglio (onChange su showAddChoice) per evitare la
-    /// race iOS 17 in cui il secondo sheet viene inghiottito dal primo.
-    private enum ShoppingAddMethod {
-        case scanner, manual
-    }
-
-    private var addChoiceSheet: some View {
-        VStack(spacing: 12) {
-            Text("Aggiungi prodotto")
-                .font(.headline)
-                .foregroundStyle(Color.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-
-            Button {
-                pendingAdd = .scanner
-                showAddChoice = false
-            } label: {
-                Label("Scansiona", systemImage: "barcode.viewfinder")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.pantryMoss)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                Capsule()
-                    .fill(.regularMaterial)
-                    .overlay(Capsule().fill(Color.pantryLinen.opacity(0.35)))
-            }
-            .overlay(Capsule().strokeBorder(Color.pantryOat, lineWidth: 0.5))
-            .accessibilityLabel("Scansiona codice a barre")
-            .accessibilityHint("Apri la camera per scansionare un codice a barre")
-
-            Button {
-                pendingAdd = .manual
-                showAddChoice = false
-            } label: {
-                Label("Inserimento manuale", systemImage: "pencil")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.pantryMoss)
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                Capsule()
-                    .fill(.regularMaterial)
-                    .overlay(Capsule().fill(Color.pantryLinen.opacity(0.35)))
-            }
-            .overlay(Capsule().strokeBorder(Color.pantryOat, lineWidth: 0.5))
-            .accessibilityLabel("Inserimento manuale")
-            .accessibilityHint("Espandi il modulo per inserire un prodotto a mano")
-
-            Button("Annulla") { showAddChoice = false }
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.textPrimary)
-        }
-        .padding()
-        .presentationDetents([.height(280)])
-        .presentationDragIndicator(.visible)
-        .dynamicTypeSize(.xSmall ... .accessibility2)
-    }
-
     // MARK: - Row
 
     private func shoppingRow(item: ShoppingListItem) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                Task { await store.toggleChecked(pantryId: pantryStore.selectedPantryId, item: item) }
-            } label: {
-                Image(systemName: item.checked ? "checkmark.square.fill" : "square")
-                    .font(.title3)
+        Button {
+            Task { await store.toggleChecked(pantryId: pantryStore.selectedPantryId, item: item) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.checked ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
                     .foregroundStyle(item.checked ? Color.pantryMoss : Color.textSecondary)
                     .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            .accessibilityLabel(item.checked ? "Segnato: \(item.name)" : "Non segnato: \(item.name)")
-            .accessibilityValue(item.checked ? "Completato" : "Da acquistare")
-            .accessibilityHint("Tocca per segnare come \(item.checked ? "da acquistare" : "completato")")
-            .accessibilityAddTraits(.isButton)
-
-            VStack(alignment: .leading, spacing: 3) {
                 Text(item.name)
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(item.checked ? Color.textSecondary : Color.textPrimary)
-                    .strikethrough(item.checked, color: Color.textSecondary)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    Text("×\(item.quantity)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background {
-                            Capsule().fill(Color.pantryOat.opacity(0.35))
-                        }
-                        .overlay(Capsule().strokeBorder(Color.pantryOat, lineWidth: 0.5))
-
-                    // Badge comparto inferito (non editabile)
-                    Text(Compartment.resolved(for: item).label)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.textSecondary)
-                }
+                    .strikethrough(item.checked)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                QuantityBadge(quantity: item.quantity)
             }
-
-            Spacer(minLength: 8)
-
-            if item.checked {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.pantryMoss.opacity(0.6))
-                    .font(.caption)
-            }
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .pantryCardBackground(cornerRadius: 14)
-        .opacity(item.checked ? 0.75 : 1)
+        .buttonStyle(.plain)
         .contextMenu {
             Button {
                 Task { await store.toggleChecked(pantryId: pantryStore.selectedPantryId, item: item) }
@@ -512,18 +317,12 @@ struct ShoppingListView: View {
             }
             .accessibilityLabel("Elimina \(item.name)")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(shoppingRowAccessibilityLabel(for: item))
+        .disabled(store.toggling.contains(item.id))
+        .sensoryFeedback(.selection, trigger: item.checked)
+        .accessibilityLabel(item.name)
         .accessibilityValue(item.checked ? "Completato, quantità \(item.quantity)" : "Da acquistare, quantità \(item.quantity)")
-        .accessibilityHint("Tocca la casella per cambiare stato, scorri per eliminare")
+        .accessibilityHint("Tocca per cambiare stato, scorri per eliminare")
         .dynamicTypeSize(.xSmall ... .accessibility2)
-    }
-
-    private func shoppingRowAccessibilityLabel(for item: ShoppingListItem) -> String {
-        var parts = [item.name, "quantità \(item.quantity)"]
-        parts.append(Compartment.resolved(for: item).label)
-        parts.append(item.checked ? "segnato" : "non segnato")
-        return parts.joined(separator: ", ")
     }
 
     // MARK: - Sheets
@@ -543,6 +342,7 @@ struct ShoppingListView: View {
                 }
             }
             .background(Color.pantryCream)
+            .pantryForm()
             .navigationTitle("Markdown Spesa")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -596,6 +396,7 @@ struct ShoppingListView: View {
                     }
                 }
             }
+            .pantryForm()
             .navigationTitle("Gestisci liste")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -632,6 +433,7 @@ struct ShoppingListView: View {
                         .autocorrectionDisabled()
                 }
             }
+            .pantryForm()
             .navigationTitle("Nuova lista")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -655,180 +457,5 @@ struct ShoppingListView: View {
             }
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         }
-    }
-}
-
-// MARK: - Scanner per la spesa (riuso ScannerView tal-quale)
-
-/// Foglio scansione della Spesa: riusa `ScannerView` + `ScanSessionStore`
-/// senza fork. A differenza di `ScannerViewWrapper` (dispensa) il salvataggio
-/// va in `ShoppingStore.addItem` con comparto inferito; i barcode non trovati
-/// dal POST /api/scan restano aggiungibili a mano (+ sulla riga o fallback).
-private struct ShoppingScannerSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let store: ShoppingStore
-    let pantryId: Int
-    @State private var session = ScanSessionStore()
-    @State private var isSavingAll = false
-    @State private var fallbackName = ""
-
-    private var foundCount: Int {
-        session.queue.filter { $0.state == .found }.count
-    }
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                    ZStack {
-                        ScannerView(session: session)
-                            .ignoresSafeArea()
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            if !session.queue.isEmpty {
-                                scanQueuePanel
-                            }
-                        }
-                    }
-                } else {
-                    Form {
-                        Section("Inserimento manuale") {
-                            TextField("Nome prodotto", text: $fallbackName)
-                                .textInputAutocapitalization(.words)
-                                .autocorrectionDisabled()
-                            Button("Aggiungi alla spesa") {
-                                Task { await addFallback() }
-                            }
-                            .disabled(fallbackName.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Scansiona")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Chiudi") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private var scanQueuePanel: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(session.queue) { item in
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.result?.name ?? item.barcode)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.textPrimary)
-                                    .lineLimit(1)
-                                Text(queueStatusText(for: item))
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(Color.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            if item.state == .loading || item.state == .pending {
-                                ProgressView()
-                                    .tint(Color.pantryMoss)
-                                    .accessibilityLabel("Ricerca prodotto in corso")
-                            }
-                            if item.state == .found || item.state == .notFound {
-                                Button {
-                                    Task { await addScanned(item) }
-                                } label: {
-                                    Image(systemName: "plus.circle.fill")
-                                        .foregroundStyle(Color.pantryMoss)
-                                }
-                                .buttonStyle(.plain)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityLabel("Aggiungi \(item.result?.name ?? item.barcode) alla spesa")
-                            }
-                            Button {
-                                session.delete(id: item.id)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .foregroundStyle(Color.statusExpired)
-                            }
-                            .buttonStyle(.plain)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                            .accessibilityLabel("Elimina \(item.barcode) dalla coda")
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .pantryCardBackground(cornerRadius: 12)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-            }
-            .frame(maxHeight: 220)
-            .scrollIndicators(.hidden)
-
-            HStack(spacing: 12) {
-                Button("Aggiungi tutti (\(foundCount))") {
-                    Task { await addAllFound() }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.pantryMoss)
-                .disabled(foundCount == 0 || isSavingAll)
-                .accessibilityLabel("Aggiungi \(foundCount) prodotti alla spesa")
-
-                Spacer(minLength: 0)
-
-                Button("Termina") {
-                    session.clear()
-                    dismiss()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Termina sessione")
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .pantryGlassChrome()
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-        .dynamicTypeSize(.xSmall ... .accessibility2)
-    }
-
-    private func queueStatusText(for item: ScanQueueItem) -> String {
-        switch item.state {
-        case .pending: return "In coda · \(item.barcode)"
-        case .loading: return "Ricerca… · \(item.barcode)"
-        case .found: return item.barcode
-        case .notFound: return "Non trovato · + per aggiungere a mano"
-        case .error: return item.errorMessage ?? "Errore · \(item.barcode)"
-        }
-    }
-
-    private func addScanned(_ item: ScanQueueItem) async {
-        let name = item.result?.name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? item.barcode
-        let category = item.result?.suggestedCategory ?? item.result?.categories.first
-        let compartment = Compartment.inferCompartment(name: name, category: category).rawValue
-        await store.addItem(pantryId: pantryId, name: name, quantity: 1, compartment: compartment)
-        if store.error == nil {
-            session.delete(id: item.id)
-        }
-    }
-
-    private func addAllFound() async {
-        isSavingAll = true
-        defer { isSavingAll = false }
-        for item in session.queue where item.state == .found {
-            await addScanned(item)
-        }
-    }
-
-    private func addFallback() async {
-        let trimmed = fallbackName.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        await store.addItem(pantryId: pantryId, name: trimmed, quantity: 1, compartment: nil)
-        if store.error == nil { fallbackName = "" }
     }
 }

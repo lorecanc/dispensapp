@@ -18,7 +18,36 @@ struct CachedThumbnail: View {
     /// `.fit`: rapporto d'aspetto preservato, altezza max `side`, larghezza libera
     /// (dettaglio, come il vecchio AsyncImage).
     var contentMode: ContentMode = .fill
+    var compartment: Compartment = .dispensaSecca
 
+    var category: String?
+
+    private var illustration: String? {
+        switch category {
+        case "fresh-milk", "uht-milk": "Milk"
+        case "yogurts": "Yogurt"
+        case "eggs": "Eggs"
+        case "fresh-fruits": "Apple"
+        case "fresh-vegetables": "Vegetables"
+        case "bread-bakery": "Bakery"
+        case "cheeses": "Cheese"
+        case "pasta", "rice", "legumes": "Pasta"
+        default: nil
+        }
+    }
+
+    private var fallbackColor: Color {
+        switch compartment {
+        case .ortofrutta, .igieneECasa: .pantryMoss
+        case .latticiniEUova, .surgelati, .bevande:
+            colorScheme == .dark ? Color(red: 0.53, green: 0.82, blue: 0.86) : Color(red: 0.12, green: 0.45, blue: 0.53)
+        case .salumiEFormaggi, .carneEPesce, .cantina: .pantryTerracotta
+        case .dispensaSecca, .fornoEPanetteria: .statusSoon
+        case .animali: .indigo
+        }
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var failed = false
@@ -54,11 +83,22 @@ struct CachedThumbnail: View {
             Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: contentMode)
-        } else if failed {
-            Color.pantryOat.opacity(0.35)
+        } else if url == nil || failed {
+            fallbackColor.opacity(0.12)
                 .overlay {
-                    Image(systemName: "photo")
-                        .foregroundStyle(Color.textSecondary)
+                    if let illustration {
+                        Image(illustration)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: side * 0.86, height: side * 0.86)
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: compartment.icon)
+                            .font(.system(size: side * 0.41, weight: .medium))
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(fallbackColor)
+                            .accessibilityHidden(true)
+                    }
                 }
         } else {
             Color.pantryOat.opacity(0.25)

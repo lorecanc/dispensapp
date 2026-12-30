@@ -25,6 +25,31 @@ final class ShoppingStoreTests: XCTestCase {
         )
     }
 
+    func testShoppingScopesAndSearchCompose() {
+        let list = makeList(id: 1, items: [
+            makeItem(id: 10, checked: true, name: "Latte intero"),
+            makeItem(id: 11, checked: false, name: "Latte UHT"),
+            makeItem(id: 12, checked: false, name: "Pane")
+        ])
+        let matches = list.matching(" LATTE ")
+        XCTAssertEqual(matches.filter(ShoppingScope.all.includes).count, 2)
+        XCTAssertEqual(matches.filter(ShoppingScope.remaining.includes).map(\.id), [11])
+        XCTAssertEqual(matches.filter(ShoppingScope.done.includes).map(\.id), [10])
+        XCTAssertEqual(list.matching("  ").count, 3)
+        XCTAssertEqual(list.matching("Dispensa secca").count, 3)
+    }
+
+    func testDuplicateHintCountsOnlyMatchingPendingRows() {
+        let list = makeList(id: 1, items: [
+            makeItem(id: 1, checked: true),
+            makeItem(id: 2, checked: false),
+            makeItem(id: 3, checked: false, name: "Latte fresco"),
+            makeItem(id: 4, checked: false, name: " LATTE ")
+        ])
+        XCTAssertEqual(list.pendingQuantity(for: " latte "), 2)
+        XCTAssertEqual(list.pendingQuantity(for: "lat"), 0)
+    }
+
     @MainActor
     func testToggleCheckedOptimistic() async {
         let store = ShoppingStore()
@@ -51,7 +76,7 @@ final class ShoppingStoreTests: XCTestCase {
     @MainActor
     func testToggleCheckedSuccessPath() async {
         let store = ShoppingStore()
-        var item = makeItem(id: 1, checked: false)
+        let item = makeItem(id: 1, checked: false)
         store.lists = [makeList(id: 1, items: [item])]
         store.selectedListId = 1
 

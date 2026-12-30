@@ -96,3 +96,13 @@ final class APIConfigTests: XCTestCase {
         XCTAssertFalse(APIConfig.isValidURL)
     }
 }
+
+extension APIConfigTests {
+    func testDraftServerDoesNotChangeActiveServer() {
+        let active = APIConfig.baseURLString
+        XCTAssertNil(APIConfig.validatedBase("https://example.com?token=123"))
+        XCTAssertNil(APIConfig.validatedBase("https://name@example.com"))
+        XCTAssertEqual(APIConfig.validatedBase(" https://test.example.org/ ")?.host, "test.example.org")
+        XCTAssertEqual(APIConfig.baseURLString, active)
+    }
+}

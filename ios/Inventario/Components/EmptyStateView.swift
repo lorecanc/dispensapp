@@ -1,67 +1,46 @@
 import SwiftUI
 
-/// Empty state con illustrazione PantryTerracotta e card Material.
-/// Usato quando la dispensa è vuota o la ricerca non produce risultati.
-struct EmptyStateView: View {
-    var imageName: String = "refrigerator.fill"
-    var title: String = "La tua dispensa è vuota"
-    var message: String = "Tocca + per aggiungere un prodotto."
+struct EmptyStateView<Actions: View>: View {
+    var artwork: PantryArtwork?
+    let title: String
+    let message: String
+    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 16) {
-            // Illustration Terracotta su cerchio Material tint
-            ZStack {
-                Circle()
-                    .fill(Color.pantryTerracotta.opacity(0.12))
-                    .frame(width: 96, height: 96)
-                    .overlay(
-                        Circle()
-                            .fill(.thinMaterial)
-                            .opacity(0.4)
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.pantryTerracotta.opacity(0.18), lineWidth: 0.5)
-                    )
-                Image(systemName: imageName)
-                    .font(.system(size: 42, weight: .regular))
-                    .foregroundStyle(Color.pantryTerracotta)
+        VStack(spacing: 12) {
+            if let artwork {
+                artwork.illustration
+                    .frame(maxWidth: 196)
+                    .background {
+                        Circle().fill(Color.pantryMoss.opacity(0.085))
+                    }
+                    .padding(.bottom, 6)
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .font(.largeTitle)
+                    .foregroundStyle(Color.pantryMoss)
                     .accessibilityHidden(true)
             }
-            .padding(.top, 4)
 
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(.system(.title, design: .serif, weight: .bold))
                 .foregroundStyle(Color.textPrimary)
-                .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityHeading(.h2)
 
             Text(message)
-                .font(.subheadline)
+                .font(.body)
                 .foregroundStyle(Color.textSecondary)
-                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
+
+            VStack(spacing: 12) {
+                actions()
+            }
+            .padding(.top, 14)
         }
-        .padding(28)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 370)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
-        // Card Material: regularMaterial + PantryLinen 0.35 + PantryOat 0.5 + liquid glass radius
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color.pantryLinen.opacity(0.35))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Color.pantryOat, lineWidth: 0.5)
-                )
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(message)")
-        .accessibilityHint("Stato vuoto della dispensa")
-        .dynamicTypeSize(.xSmall ... .accessibility2)
     }
 }

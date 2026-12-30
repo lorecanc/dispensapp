@@ -735,7 +735,7 @@ final class InventoryStore {
             let invite = try await client.createInvite(pantryId: pantryId)
             guard !Task.isCancelled else { isInviteLoading = false; return }
             currentInvite = invite
-            inviteLink = "inventario://invite?token=\(invite.token)"
+            inviteLink = "dispensa://invite?token=\(invite.token)"
         } catch {
             if Task.isCancelled { isInviteLoading = false; return }
             inviteError = error as? APIError ?? .transport(error)

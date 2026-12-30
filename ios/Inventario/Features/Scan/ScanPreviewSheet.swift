@@ -5,19 +5,23 @@ struct ScanPreviewSheet: View {
     @Environment(InventoryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    let barcode: String
-    var result: ScanResult? = nil
+    var initialName = ""
+    var initialCategory = ""
+    var initialBarcode = ""
+    var result: ScanResult?
+    var initialQuantity = 1
+    var initialExpiry: Date?
+    var onSaved: ((String) -> Void)?
 
     @State private var scanResult: ScanResult?
-    @State private var isLoading = true
-    @State private var error: APIError?
-
-    @State private var name: String = ""
-    @State private var brand: String = ""
-    @State private var selectedCategory: String = ""
-    @State private var selectedStorage: String = "dispensa"
-    @State private var storageTouched = false
-    @State private var expirationDate = Date().addingTimeInterval(86400 * 30)
+    @State private var name = ""
+    @State private var brand = ""
+    @State private var selectedCategory = ""
+    @State private var location: String?
+    @State private var expirationDate: Date?
+    @State private var suggestions: [Suggestion] = []
+    @State private var initialized = false
+    @FocusState private var naming: Bool
     @State private var quantity = 1
     @State private var isSaving = false
     @State private var showError = false
@@ -43,204 +47,152 @@ struct ScanPreviewSheet: View {
     @State private var photoSuccessMessage: String?
     @State private var photoError: APIError?
 
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var busy: Bool { isSaving || contributeLoading || photoLoading }
+
     var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView("Caricamento...")
-                        .accessibilityLabel("Caricamento prodotto")
-                        .dynamicTypeSize(.xSmall ... .accessibility2)
-                } else if let error {
-                    ContentUnavailableView(
-                        "Errore",
-                        systemImage: "exclamationmark.triangle",
-                        description: Text(error.localizedDescription)
-                    )
-                    .accessibilityLabel("Errore \(error.localizedDescription)")
-                    .dynamicTypeSize(.xSmall ... .accessibility2)
-                } else if let result = scanResult {
-                    formView(result: result)
-                }
-            }
-            .navigationTitle("Prodotto scansionato")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Group {
-                        if #available(iOS 26.0, *) {
-                            Button("Salva") {
-                                Task { await saveItem() }
-                            }
-                            .buttonStyle(.glassProminent)
-                            .tint(Color.pantryMoss)
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
-                        } else {
-                            Button("Salva") {
-                                Task { await saveItem() }
-                            }
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
-                        }
-                    }
-                }
-            }
-            .task {
-                await loadScanResult()
-            }
-            .alert("Errore", isPresented: $showError) {
-                Button("OK") { }
-            } message: {
-                Text(errorMessage)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func formView(result: ScanResult) -> some View {
         Form {
-            if let imageURL = result.imageURL, let url = URL(string: imageURL) {
-                Section {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(maxHeight: 200)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        case .failure:
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.pantryOat.opacity(0.35))
-                                .frame(height: 120)
-                                .overlay {
-                                    Image(systemName: "photo")
-                                        .foregroundStyle(Color.textSecondary)
-                                        .accessibilityHidden(true)
-                                }
-                        case .empty:
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.pantryOat.opacity(0.25))
-                                .frame(height: 120)
-                                .overlay {
-                                    ProgressView()
-                                        .tint(Color.pantryMoss)
-                                }
-                        @unknown default:
-                            EmptyView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-
-            if !result.found {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Prodotto non trovato", systemImage: "exclamationmark.magnifyingglass")
-                            .foregroundStyle(Color.statusSoon)
-                            .font(.headline)
-                            .accessibilityLabel("Prodotto non trovato")
-                            .accessibilityHint("Inserisci i dati manualmente")
-                        Text(result.message ?? "Inserisci i dati manualmente.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.textSecondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-
-            Section("Dettagli") {
-                HStack {
-                    Text("Codice a barre")
-                    Spacer()
-                    Text(barcode)
-                        .foregroundStyle(Color.textSecondary)
-                        .monospaced()
-                        .accessibilityLabel("Codice a barre \(barcode)")
-                }
-                .accessibilityElement(children: .combine)
-
-                if let source = result.sourceEnum {
-                    HStack {
-                        Text("Sorgente")
-                        Spacer()
-                        sourceBadge(source)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Sorgente: \(source.displayName)")
-                }
-
-                TextField("Nome *", text: $name)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Nome prodotto")
-                    .accessibilityHint("Campo obbligatorio")
-
-                TextField("Marca", text: $brand)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Marca")
-            }
-
             Section {
-                CategoryPicker(selection: $selectedCategory)
-                Picker("Conservazione", selection: storageBinding) {
-                    ForEach(CategoryRegistry.storageCodes, id: \.self) { code in
-                        Label {
-                            Text(CategoryRegistry.storageLabel(for: code))
-                        } icon: {
-                            if let icon = CategoryRegistry.storageIcon(for: code) {
-                                Image(systemName: icon)
+                ProductBanner(result: scanResult, name: trimmed, category: selectedCategory)
+                    .environment(\.colorScheme, .dark)
+                    .pantryListInset()
+            }
+            Section {
+                Label {
+                    TextField("Nome del prodotto", text: $name, prompt: Text("Nome del prodotto").foregroundColor(.textSecondary))
+                        .focused($naming)
+                        .autocorrectionDisabled()
+                        .accessibilityHint("Campo obbligatorio")
+                        .submitLabel(.done)
+                } icon: { Image(systemName: "tag").foregroundStyle(Color.pantryMoss) }
+                if naming && scanResult == nil {
+                    ForEach(suggestions.prefix(4)) { suggestion in
+                        Button {
+                            naming = false
+                            choose(name: suggestion.name, category: suggestion.category, code: suggestion.barcode)
+                        } label: {
+                            HStack {
+                                Image(systemName: "clock.arrow.circlepath")
+                                Text(suggestion.name)
+                                Spacer()
+                                if let key = suggestion.category {
+                                    Text(CategoryRegistry.displayName(for: key)).font(.caption)
+                                }
                             }
+                            .font(.subheadline)
                         }
-                        .tag(code)
                     }
                 }
-                .accessibilityLabel("Conservazione")
-                .accessibilityHint("Il default segue la categoria; tocca per sovrascrivere")
-                DatePicker("Data di scadenza", selection: $expirationDate, displayedComponents: .date)
+                Label {
+                    TextField("Marca (facoltativa)", text: $brand, prompt: Text("Marca (facoltativa)").foregroundColor(.textSecondary)).autocorrectionDisabled()
+                } icon: { Image(systemName: "storefront").foregroundStyle(Color.pantryMoss) }
                 QuantityStepper(quantity: $quantity)
+                if let scanResult, result == nil {
+                    Button("Scollega codice \(scanResult.barcode)") {
+                        self.scanResult = nil
+                    }
+                    .font(.footnote.weight(.semibold))
+                }
             }
-
-            if result.needsEnrichment {
-                contributeSection(barcode: barcode)
+            Section {
+                ProductStorage(category: $selectedCategory, location: $location)
+            }
+            Section {
+                ExpiryPicker(date: $expirationDate, estimated: scanResult != nil || !selectedCategory.isEmpty,
+                             category: selectedCategory)
+            }
+            if let scanResult, scanResult.provider == nil && scanResult.needsEnrichment {
+                contributeSection(barcode: scanResult.barcode)
             }
         }
+        .listSectionSpacing(12)
+        .contentMargins(.top, 10, for: .scrollContent)
+        .pantryForm()
+        .scrollDismissesKeyboard(.interactively)
+        .disabled(isSaving)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                Task { await saveItem() }
+            } label: {
+                if isSaving {
+                    ProgressView().tint(Color.pantryLinen)
+                } else {
+                    Label("Salva in dispensa", systemImage: "checkmark")
+                }
+            }
+            .buttonStyle(PantryActionStyle())
+            .disabled(trimmed.isEmpty || busy)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 9)
+            .background(.bar)
+        }
+        .interactiveDismissDisabled(busy)
+        .navigationTitle(result == nil ? "Nuovo prodotto" : "Rivedi prodotto")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Annulla") { dismiss() }.disabled(busy)
+            }
+        }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            quantity = initialQuantity
+            expirationDate = initialExpiry
+            if let result {
+                scanResult = result
+                name = result.productName ?? ""
+                brand = result.brand ?? ""
+                selectedCategory = result.category ?? ""
+                if result.provider == "local" {
+                    location = store.items.first { $0.barcode == result.barcode }?.storageLocation
+                }
+            } else {
+                choose(name: initialName, category: initialCategory, code: initialBarcode)
+            }
+        }
+        .task(id: naming ? trimmed : "") {
+            suggestions = []
+            guard naming, trimmed.count >= 2, scanResult == nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let matches = try await store.client.fetchSuggestions(q: trimmed, scope: "pantry")
+                try Task.checkCancellation()
+                suggestions = matches
+            } catch { /* Il modulo resta utilizzabile offline. */ }
+        }
+        .alert("Salvataggio non riuscito", isPresented: $showError) {
+            Button("OK") { }
+        } message: { Text(errorMessage) }
     }
 
-    /// Badge sorgente non tappabile, stesso stile dei chip categoria
-    /// (Capsule + thinMaterial + pantryLinen/pantryOat). Il label per
-    /// VoiceOver sta sulla riga chiamante ("Sorgente: ...").
-    private func sourceBadge(_ source: ProductSource) -> some View {
-        Text(source.displayName)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(Color.textSecondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background {
-                Capsule()
-                    .fill(.thinMaterial)
-                    .overlay(Capsule().fill(Color.pantryLinen.opacity(0.45)))
-            }
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.pantryOat, lineWidth: 0.5)
-            )
-            .accessibilityHidden(true)
+    private func choose(name: String, category: String?, code: String) {
+        self.name = name
+        selectedCategory = category.flatMap { CategoryRegistry.validCategoryKeys.contains($0) ? $0 : nil } ?? ""
+        guard ScanResult.validCode(code) else { return }
+        if let item = store.items.first(where: { $0.barcode == code }) {
+            scanResult = .local(item)
+            if brand.isEmpty { brand = item.brand ?? "" }
+            location = item.storageLocation
+            selectedCategory = scanResult?.category ?? selectedCategory
+        } else {
+            scanResult = ScanResult(barcode: code, name: name, brand: nil, categories: [], imageURL: nil,
+                                    found: true, message: nil, suggestedCategory: selectedCategory, provider: "local")
+        }
     }
 
     @ViewBuilder
     private func contributeSection(barcode: String) -> some View {
-        Section("Arricchisci su Open Food Facts") {
+        Section("Contributo facoltativo") {
             if !showContribute {
-                Text("Questo prodotto manca o ha dati incompleti. Puoi contribuire alla community di Open Food Facts inviando nome, marca e altri dati: saranno pubblicati con licenza aperta CC BY-SA / ODbL.")
+                Text("I dati che invii a \(scanResult?.catalog ?? "Open Food Facts") saranno pubblici con licenza CC BY-SA / ODbL.")
                     .font(.subheadline)
                     .foregroundStyle(Color.textSecondary)
-                Button("Arricchisci su Open Food Facts") {
+                Button("Proponi una modifica") {
                     prefillContribute(from: scanResult)
                     showContribute = true
                 }
-                .accessibilityLabel("Arricchisci su Open Food Facts")
+                .accessibilityLabel("Proponi una modifica")
                 .accessibilityHint("Apri il modulo di contribuzione")
             } else {
                 TextField("Nome prodotto", text: $contributeName)
@@ -265,7 +217,7 @@ struct ScanPreviewSheet: View {
                     .autocorrectionDisabled()
                     .accessibilityLabel("Commento da contribuire")
                 Toggle(isOn: $consentCCBYSA) {
-                    Text("Acconsento alla pubblicazione di dati e foto con licenza CC BY-SA / ODbL su Open Food Facts, con cessione irrevocabile delle foto come da termini OFF. Obbligatorio per inviare.")
+                    Text("Acconsento alla pubblicazione di dati e foto con licenza CC BY-SA / ODbL su \(scanResult?.catalog ?? "Open Food Facts"), con cessione irrevocabile delle foto come da termini OFF. Obbligatorio per inviare.")
                         .font(.footnote)
                 }
                 .accessibilityLabel("Consenso licenza CC BY-SA ODbL")
@@ -303,7 +255,7 @@ struct ScanPreviewSheet: View {
                 Text("Foto prodotto")
                     .font(.headline)
                     .accessibilityLabel("Foto prodotto")
-                Text("Aggiungi una foto (max 5MB, JPEG/PNG/HEIC): sarà pubblicata con licenza aperta CC BY-SA / ODbL con cessione irrevocabile come da termini OFF.")
+                Text("Puoi aggiungere una foto JPEG, PNG o HEIC fino a 5 MB. Sarà pubblicata con licenza aperta CC BY-SA / ODbL con cessione irrevocabile come da termini OFF.")
                     .font(.footnote)
                     .foregroundStyle(Color.textSecondary)
                 PhotosPicker(
@@ -364,9 +316,9 @@ struct ScanPreviewSheet: View {
     }
 
     private func prefillContribute(from result: ScanResult?) {
-        contributeName = result?.name ?? name
-        contributeBrands = result?.brand ?? brand
-        if contributeQuantity.isEmpty { contributeQuantity = "" }
+        contributeName = name
+        contributeBrands = brand
+        if contributeQuantity.isEmpty { contributeQuantity = result?.packageQuantity ?? "" }
         if contributeCategories.isEmpty { contributeCategories = result?.categories.joined(separator: ", ") ?? "" }
         contributeSuccessMessage = nil
         contributeError = nil
@@ -475,71 +427,120 @@ struct ScanPreviewSheet: View {
         return ("\(code)_\(imagefield).heic", "image/heic")
     }
 
-    private func loadScanResult() async {
-        print("[ScanPreview] loadScanResult for barcode:", barcode)
-        if let result {
-            apply(result)
-            isLoading = false
-            return
-        }
-        isLoading = true
-        do {
-            let result = try await store.client.scan(barcode: barcode)
-            apply(result)
-        } catch {
-            self.error = error as? APIError ?? .transport(error)
-        }
-        isLoading = false
-    }
-
-    private func apply(_ result: ScanResult) {
-        scanResult = result
-        name = result.name ?? ""
-        brand = result.brand ?? ""
-        // T11: la categoria suggerita dal backend (se valida) vince sul vecchio
-        // fallback (primo tag OFF con chiave valida); backend datati → nil.
-        let validKeys = CategoryRegistry.validCategoryKeys
-        let suggested = result.suggestedCategory.flatMap { validKeys.contains($0) ? $0 : nil }
-        let rawCategory = suggested ?? result.categories.first ?? ""
-        selectedCategory = validKeys.contains(rawCategory) ? rawCategory : ""
-        selectedStorage = CategoryRegistry.storageLocation(for: selectedCategory)
-        storageTouched = false
-    }
-
-    // MARK: - Conservazione (T11)
-
-    /// Finché l'utente non tocca il picker il valore mostrato è derivato dalla
-    /// categoria; solo la selezione utente segna `storageTouched` (e viene inviata,
-    /// nil altrimenti → il backend persiste la derivazione).
-    private var storageBinding: Binding<String> {
-        Binding(
-            get: { storageTouched ? selectedStorage : CategoryRegistry.storageLocation(for: selectedCategory) },
-            set: { selectedStorage = $0; storageTouched = true }
-        )
-    }
-
     private func saveItem() async {
+        guard !busy, !trimmed.isEmpty else { return }
         isSaving = true
-        await store.add(
-            barcode: barcode,
-            name: name.trimmingCharacters(in: .whitespaces),
-            brand: brand.trimmingCharacters(in: .whitespaces).nilIfEmpty,
-            expirationDate: expirationDate,
-            category: selectedCategory.nilIfEmpty,
-            imageURL: scanResult?.imageURL,
-            quantity: quantity,
-            offTags: scanResult?.categories,
-            storageLocation: storageTouched ? selectedStorage : nil,
-            source: scanResult?.source,
-            productType: scanResult?.productType,
-            pnnsGroup: scanResult?.pnnsGroup
-        )
+        let cleanBrand = brand.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if let scanResult {
+            await store.addProduct(scanResult, name: trimmed, brand: cleanBrand,
+                                   category: selectedCategory.nilIfEmpty, quantity: quantity,
+                                   expiration: expirationDate, storage: location)
+        } else {
+            await store.addManual(name: trimmed, brand: cleanBrand, expirationDate: expirationDate,
+                                  category: selectedCategory.nilIfEmpty, quantity: quantity,
+                                  storageLocation: location)
+        }
         isSaving = false
         if let error = store.error {
             errorMessage = error.localizedDescription
             showError = true
         } else {
+            onSaved?(trimmed)
             dismiss()
+        }
+    }
+}
+
+extension InventoryStore {
+    func addProduct(_ result: ScanResult, name: String, brand: String?, category: String?,
+                    quantity: Int, expiration: Date? = nil, storage: String? = nil) async {
+        await add(barcode: result.barcode, name: name, brand: brand, expirationDate: expiration,
+                  category: category, imageURL: result.imageURL, quantity: quantity,
+                  offTags: result.categories, storageLocation: storage, source: result.source,
+                  productType: result.productType, pnnsGroup: result.pnnsGroup)
+    }
+}
+
+/// Identità e dati di catalogo riutilizzati anche dal dettaglio in dispensa.
+struct ProductBanner: View {
+    let result: ScanResult?
+    let name: String
+    let category: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let result {
+                        Text(result.barcode).font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    Text(name.nilIfEmpty ?? (result == nil ? "In dispensa" : "Completa i dati"))
+                        .font(.system(.title2, design: .serif, weight: .bold))
+                        .lineLimit(3)
+                    Text(result?.provider == "local" ? "Dai suggerimenti" :
+                            (result?.packageQuantity?.nilIfEmpty ?? result?.brand?.nilIfEmpty ??
+                                (result == nil ? "Inizia dal nome del prodotto." : "Codice acquisito")))
+                        .font(.subheadline)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                if typeSize <= .xxLarge {
+                    if let result, result.imageURL != nil || !category.isEmpty {
+                        CachedThumbnail(url: result.imageURL.flatMap(URL.init(string:)), side: 82,
+                                        contentMode: .fit, category: category)
+                            .frame(width: 88, height: 88)
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
+                    } else {
+                        PantryArtwork.preserves.illustration.frame(width: 98, height: 78)
+                    }
+                }
+            }
+            if let result, result.found, result.provider != "local" {
+                ProductFacts(result: result)
+            }
+        }
+        .foregroundStyle(Color(red: 1, green: 0.97, blue: 0.88))
+        .padding(16)
+        .background(LinearGradient(colors: [Color(red: 0.075, green: 0.25, blue: 0.20),
+                                             Color(red: 0.13, green: 0.39, blue: 0.30)],
+                                   startPoint: .bottomLeading, endPoint: .topTrailing),
+                    in: RoundedRectangle(cornerRadius: 23))
+    }
+}
+
+private struct ProductFacts: View {
+    let result: ScanResult
+
+    var body: some View {
+        if result.nutriscoreGrade != nil || result.novaGroup != nil {
+            HStack {
+                if let grade = result.nutriscoreGrade {
+                    Text("Nutri-Score \(grade)").padding(.horizontal, 11).padding(.vertical, 6)
+                        .background(.white.opacity(0.14), in: Capsule())
+                }
+                if let nova = result.novaGroup {
+                    Text("NOVA \(nova)").padding(.horizontal, 11).padding(.vertical, 6)
+                        .background(.white.opacity(0.14), in: Capsule())
+                }
+            }.font(.footnote.bold())
+        }
+        if let ingredients = result.ingredients?.nilIfEmpty {
+            DisclosureGroup("Ingredienti") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ingredients).textSelection(.enabled)
+                    Text("Verifica ingredienti e allergeni sulla confezione.").bold()
+                }.font(.subheadline).padding(.top, 6)
+            }
+            .font(.subheadline.weight(.semibold))
+            .tint(.white)
+        }
+        if let url = result.catalogURL {
+            Link(destination: url) {
+                Label(result.catalog, systemImage: "arrow.up.right.square")
+                    .font(.footnote.weight(.medium))
+            }.tint(.white)
         }
     }
 }
