@@ -33,19 +33,41 @@ def _normalize_product_type(v: object) -> str:
     return pt
 
 # Mitigazione abuse leggera senza nuove dipendenze (H1): rate limit
-# in-memory per IP su POST /api/scan/contribute. Soglia: 10 req/min.
-# TODO(prod): sostituire con slowapi/auth persistente (Redis) prima del go-live.
+# in-memory per IP su POST /api/scan/contribute. Soglia default: 10 req/min.
+# TODO(prod): sostituire con slowapi/auth persistente (Redis) prima del go-live multi-istanza.
 _RATE_LIMIT: dict[str, list[float]] = {}
-_RATE_LIMIT_MAX = 10
-_RATE_LIMIT_WINDOW = 60.0
+_RATE_LIMIT_MAX = config.RATE_LIMIT_MAX
+_RATE_LIMIT_WINDOW = config.RATE_LIMIT_WINDOW
+# Oltre questa dimensione della mappa si puliscono le entry scadute, per evitare
+# crescita illimitata della memoria con IP che non effettueranno più richieste.
+_RATE_LIMIT_MAX_ENTRIES = 4096
+
+
+def _cleanup_stale_rate_limit(now: float) -> None:
+    """Rimuove le entry i cui hit sono tutti usciti dalla finestra temporale."""
+    stale = [
+        ip
+        for ip, ts in _RATE_LIMIT.items()
+        if not ts or now - ts[-1] >= _RATE_LIMIT_WINDOW
+    ]
+    for ip in stale:
+        _RATE_LIMIT.pop(ip, None)
 
 
 def _check_rate_limit(ip: str) -> None:
     now = time.monotonic()
+    if len(_RATE_LIMIT) > _RATE_LIMIT_MAX_ENTRIES:
+        _cleanup_stale_rate_limit(now)
     hits = [t for t in _RATE_LIMIT.get(ip, []) if now - t < _RATE_LIMIT_WINDOW]
     if len(hits) >= _RATE_LIMIT_MAX:
         _RATE_LIMIT[ip] = hits
-        raise HTTPException(status_code=429, detail="Troppe richieste, riprova tra poco")
+        # Retry-After: secondi fino all'uscita dalla finestra del hit più vecchio.
+        retry_after = max(1, int(_RATE_LIMIT_WINDOW - (now - hits[0])) + 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Troppe richieste, riprova tra poco",
+            headers={"Retry-After": str(retry_after)},
+        )
     hits.append(now)
     _RATE_LIMIT[ip] = hits
 

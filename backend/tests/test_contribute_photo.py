@@ -277,8 +277,11 @@ async def test_upload_product_image_posts_multipart(monkeypatch):
     monkeypatch.setattr(
         off_module, "OFF_WRITE_BASE_URL", "https://world.openfoodfacts.net/cgi"
     )
-    monkeypatch.setattr(off_module, "OFF_APP_NAME", "DispensApp")
+    monkeypatch.setattr(off_module, "OFF_APP_NAME", "Dispensa")
     monkeypatch.setattr(off_module, "OFF_APP_VERSION", "0.1.0")
+    # lo User-Agent è costruito da config.off_user_agent() che legge i global di config
+    monkeypatch.setattr("backend.config.OFF_APP_NAME", "Dispensa")
+    monkeypatch.setattr("backend.config.OFF_APP_VERSION", "0.1.0")
 
     resp = Mock(spec=httpx.Response)
     resp.raise_for_status.return_value = None
@@ -315,7 +318,7 @@ async def test_upload_product_image_posts_multipart(monkeypatch):
     assert capture["data"]["imagefield"] == "front_it"
     assert capture["data"]["user_id"] == "testuser"
     assert capture["data"]["password"] == "s3cret-test-pw"
-    assert "DispensApp/0.1.0" in capture["headers"]["User-Agent"]
+    assert "Dispensa/0.1.0" in capture["headers"]["User-Agent"]
     name, payload, mime = capture["files"]["imgupload_front_it"]
     assert name == "front.jpg"
     assert payload == JPEG_BYTES

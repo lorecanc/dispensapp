@@ -56,6 +56,12 @@ class ScanRequest(BaseModel):
 
 
 class ScanResponse(BaseModel):
+    nova_group: Optional[int] = None
+    nutriscore_grade: Optional[str] = None
+    ingredients: Optional[str] = None
+    package_quantity: Optional[str] = None
+    fdc_id: Optional[int] = None
+    provider: Optional[str] = None
     barcode: str
     name: Optional[str] = None
     brand: Optional[str] = None

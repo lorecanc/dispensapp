@@ -173,6 +173,10 @@ def suggest_category(
         if norm in ("canned-vegetables", "canned-fish"):
             return norm
 
+    # OFF spesso elenca "milks" prima di "uht-milks".
+    if "uht-milk" in filtered and not is_petfood:
+        return "uht-milk"
+
     # 3) primo tag filtrato che mappa a categoria nota
     for norm in filtered:
         if norm in COMPARTMENT_MAP:

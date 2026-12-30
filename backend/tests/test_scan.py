@@ -296,3 +296,18 @@ def test_scan_forwards_source_to_suggest_category():
     mock_suggest.assert_called_once_with(
         ["makeup"], None, source="beauty", product_type="beauty"
     )
+
+
+def test_product_card_does_not_increment_history():
+    code = "3017620422003"
+    payload = dict(barcode=code, name="Latte", package_quantity="1 l", ingredients="Latte",
+                   nutriscore_grade="A", nova_group=1, source="food")
+    with patch("backend.routes.scan.fetch_product", return_value=payload), patch(
+        "backend.routes.scan.ScanHistory"
+    ) as history:
+        response = client.get(f"/api/products/{code}")
+        assert response.status_code == 200
+        assert response.json()["package_quantity"] == "1 l"
+        assert response.json()["nova_group"] == 1
+        history.assert_not_called()
+        assert client.get("/api/products/abc123").status_code == 422

@@ -122,3 +122,7 @@ def test_beauty_empty_defers_none():
 
 def test_pnns_composite_foods_defers_none():
     assert suggest_category(["en:italian-cuisine"], "composite-foods", source="food") is None
+
+
+def test_uht_before_generic_milk():
+    assert suggest_category(["en:milks", "en:uht-milks"], source="food") == "uht-milk"

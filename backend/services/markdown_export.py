@@ -16,7 +16,7 @@ _STATUS_EMOJI = {
 
 
 def to_markdown(items: list) -> str:
-    lines = ["# 🍲 Inventario Dispensa\n"]
+    lines = ["# 🍲 Dispensa\n"]
     lines.append("| Prodotto | Brand | Quantità | Scadenza | Stato | Note |")
     lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
 
